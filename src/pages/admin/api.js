@@ -64,6 +64,18 @@ export default {
       params: params
     })
   },
+  // 批量学号 → 姓名（考试名单显示）
+  lookupUsers (usernames) {
+    return ajax('admin/user_lookup', 'post', {
+      data: {usernames}
+    })
+  },
+  // 考试看板
+  getExamDashboard (contestId, params = {}) {
+    return ajax('admin/exam_dashboard', 'get', {
+      params: {contest_id: contestId, ...params}
+    })
+  },
   // 获取单个用户信息
   getUser (id) {
     return ajax('admin/user', 'get', {

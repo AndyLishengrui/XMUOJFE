@@ -1,7 +1,7 @@
 import Vue from 'vue'
 import VueRouter from 'vue-router'
 // 引入 view 组件
-import { Announcement, Conf, Contest, ContestList, Home, JudgeServer, Login,
+import { Announcement, Conf, Contest, ContestList, ExamDashboard, Home, JudgeServer, Login,
   Problem, ProblemList, ProblemOrder, User, PruneTestCase, Dashboard, ProblemImportOrExport,
   ProblemTagGovernance, CourseList, CourseChapters, NotificationAdmin } from './views'
 Vue.use(VueRouter)
@@ -99,6 +99,11 @@ export default new VueRouter({
           path: '/contest/:contestId/edit',
           name: 'edit-contest',
           component: Contest
+        },
+        {
+          path: '/contest/:contestId/dashboard',
+          name: 'exam-dashboard',
+          component: ExamDashboard
         },
         {
           path: '/contest/:contestId/announcement',

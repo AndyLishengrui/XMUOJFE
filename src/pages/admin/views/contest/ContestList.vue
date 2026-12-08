@@ -160,10 +160,12 @@
         </el-table-column>
         <el-table-column
           fixed="right"
-          width="190"
+          width="230"
           label="Actions">
           <div slot-scope="scope" class="action-cell">
             <icon-btn name="Edit" icon="edit" @click.native="goEdit(scope.row.id)"></icon-btn>
+            <icon-btn v-if="scope.row.is_exam" name="Exam Dashboard" icon="dashboard"
+                      @click.native="goExamDashboard(scope.row.id)"></icon-btn>
             <icon-btn name="Problem" icon="list-ol" @click.native="goContestProblemList(scope.row.id)"></icon-btn>
             <icon-btn name="Announcement" icon="info-circle"
                       @click.native="goContestAnnouncement(scope.row.id)"></icon-btn>
@@ -469,6 +471,9 @@
       },
       goEdit (contestId) {
         this.$router.push({name: 'edit-contest', params: {contestId}})
+      },
+      goExamDashboard (contestId) {
+        this.$router.push({name: 'exam-dashboard', params: {contestId}})
       },
       goContestAnnouncement (contestId) {
         this.$router.push({name: 'contest-announcement', params: {contestId}})

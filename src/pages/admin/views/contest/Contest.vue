@@ -91,17 +91,11 @@
             </el-form-item>
           </el-col>
           <el-col :span="24" v-if="contest.is_exam">
-            <el-form-item label="考试名单（每行一个学号/用户名）">
-              <el-input
-                type="textarea"
-                :rows="3"
-                :value="(contest.exam_users || []).join('\n')"
-                @input="setExamUsers"
-                placeholder="每行一个学号/用户名。留空 = 考试期间锁定全部非管理员；填写后只有名单内学生进入考试模式">
-              </el-input>
+            <el-form-item label="考试名单">
+              <ExamRoster v-model="contest.exam_users" />
               <div style="font-size:12px;color:#999;margin-top:4px">
-                只认学号/用户名（不是姓名）。从 Excel 复制“学号+姓名”两列时只会取第一列；
-                保存时会校验账号是否存在，填错会直接报错。名单外的其他课程学生正常使用 xmuoj。
+                只认学号/用户名（不是姓名）。支持搜索添加、CSV/Excel 粘贴批量导入、逐条移除；
+                保存比赛时后端会校验账号是否存在。名单为空 = 考试期间锁定全部非管理员。
               </div>
             </el-form-item>
           </el-col>
@@ -130,11 +124,13 @@
 <script>
   import api from '../../api.js'
   import Simditor from '../../components/Simditor.vue'
+  import ExamRoster from '../../components/ExamRoster.vue'
 
   export default {
     name: 'CreateContest',
     components: {
-      Simditor
+      Simditor,
+      ExamRoster
     },
     data () {
       return {
@@ -174,15 +170,6 @@
           this.$router.push({name: 'contest-list', query: {refresh: 'true'}})
         }).catch(() => {
         })
-      },
-      setExamUsers (text) {
-        const skipHeader = /^(学号|姓名|用户名|username|name|id)$/i
-        const seen = new Set()
-        this.contest.exam_users = String(text || '')
-          .split(/\r?\n/)
-          // 支持直接粘贴 Excel 两列：只取每行第一列
-          .map(line => line.split(/[\s,，;；\t]+/)[0].trim())
-          .filter(s => s && !skipHeader.test(s) && !seen.has(s) && seen.add(s))
       },
       addIPRange () {
         this.contest.allowed_ip_ranges.push({value: ''})
