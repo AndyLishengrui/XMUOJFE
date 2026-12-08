@@ -90,6 +90,20 @@
               <span style="font-size:12px;color:#999;margin-left:8px">{{ $t('m.Question_Bank_Mode_Desc') }}</span>
             </el-form-item>
           </el-col>
+          <el-col :span="24" v-if="contest.is_exam">
+            <el-form-item label="考试名单（每行一个学号/用户名）">
+              <el-input
+                type="textarea"
+                :rows="3"
+                :value="(contest.exam_users || []).join('\n')"
+                @input="setExamUsers"
+                placeholder="留空 = 考试期间锁定全部非管理员；填写后只有名单内学生进入考试模式">
+              </el-input>
+              <div style="font-size:12px;color:#999;margin-top:4px">
+                名单外的其他课程学生正常使用 xmuoj；考场 IP 白名单可另在下方配置。
+              </div>
+            </el-form-item>
+          </el-col>
           <el-col :span="24">
             <el-form-item :label="$t('m.Allowed_IP_Ranges')">
               <div v-for="(range, index) in contest.allowed_ip_ranges" :key="index">
@@ -135,6 +149,7 @@
           real_time_rank: true,
           visible: true,
           is_exam: false,
+          exam_users: [],
           show_problem_links: false,
           is_question_bank: false,
           allowed_ip_ranges: [{
@@ -158,6 +173,9 @@
           this.$router.push({name: 'contest-list', query: {refresh: 'true'}})
         }).catch(() => {
         })
+      },
+      setExamUsers (text) {
+        this.contest.exam_users = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
       },
       addIPRange () {
         this.contest.allowed_ip_ranges.push({value: ''})
