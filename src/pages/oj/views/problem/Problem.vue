@@ -1,6 +1,53 @@
 <template>
-  <div class="flex-container">
+  <div class="flex-container problem-page" :class="{'is-split': isSplitView}">
     <div id="problem-main">
+      <div class="workspace-bar">
+        <span class="workspace-label"><Icon type="ios-browsers-outline"></Icon>工作区</span>
+
+        <div class="ws-group">
+          <Tooltip content="上下视图" placement="bottom">
+            <button type="button" class="ws-btn" :class="{'is-active': viewMode === 'stack'}"
+                    @click="onViewModeChange('stack')">
+              <Icon type="ios-list-outline"></Icon>
+            </button>
+          </Tooltip>
+          <Tooltip content="左右视图" placement="bottom">
+            <button type="button" class="ws-btn" :class="{'is-active': viewMode === 'split'}"
+                    @click="onViewModeChange('split')">
+              <Icon type="ios-grid-view-outline"></Icon>
+            </button>
+          </Tooltip>
+        </div>
+
+        <span class="ws-sep"></span>
+
+        <div class="ws-group">
+          <Tooltip :content="showStatement ? '隐藏题面' : '显示题面'" placement="bottom">
+            <button type="button" class="ws-btn"
+                    :class="{'is-active': showStatement, 'is-off': !showStatement}"
+                    @click="togglePane('statement')">
+              <Icon type="ios-book-outline"></Icon>
+            </button>
+          </Tooltip>
+          <Tooltip :content="showCode ? '隐藏代码' : '显示代码'" placement="bottom">
+            <button type="button" class="ws-btn"
+                    :class="{'is-active': showCode, 'is-off': !showCode}"
+                    @click="togglePane('code')">
+              <Icon type="code-working"></Icon>
+            </button>
+          </Tooltip>
+          <Tooltip :content="showInfo ? '隐藏右侧信息' : '显示右侧信息'" placement="bottom">
+            <button type="button" class="ws-btn"
+                    :class="{'is-active': showInfo, 'is-off': !showInfo}"
+                    @click="togglePane('info')">
+              <Icon type="information-circled"></Icon>
+            </button>
+          </Tooltip>
+        </div>
+      </div>
+
+      <div class="problem-panes">
+      <div class="statement-pane" v-show="showStatement" :style="statementPaneStyle">
       <!--problem main-->
       <Panel :padding="40" shadow>
         <div slot="title">{{problem.title}}</div>
@@ -56,6 +103,16 @@
         </div>
       </Panel>
       <!--problem main end-->
+      </div>
+
+      <div class="pane-splitter" v-if="canResizePanes"
+           title="拖动调整宽度，双击恢复默认"
+           @mousedown.prevent="startResize"
+           @dblclick="resetSplit">
+        <span class="pane-splitter-grip"></span>
+      </div>
+
+      <div class="code-pane" v-show="showCode">
       <Card :padding="20" id="submit-code" dis-hover>
         <MonacoEditor :value.sync="code"
                       :languages="problem.languages"
@@ -172,9 +229,11 @@
           </Col>
         </Row>
       </Card>
+      </div>
+      </div>
     </div>
 
-    <div id="right-column">
+    <div id="right-column" v-show="showInfo">
       <VerticalMenu @on-click="handleRoute">
         <template v-if="this.contestID">
           <VerticalMenu-item :route="{name: 'contest-problem-list', params: {contestID: contestID}}">
@@ -294,6 +353,8 @@
     },
     mixins: [FormMixin],
     data () {
+      const savedRatio = storage.get('problem-split-ratio')
+      const savedPanes = storage.get('problem-pane-visibility') || {}
       return {
         statusVisible: false,
         captchaRequired: false,
@@ -319,6 +380,14 @@
         debugResult: null,
         debugInput: '',
         debugStatus: '',
+        // 做题页布局：stack=上下（原样式） / split=左右横屏
+        // 记在 localStorage，下次进来沿用上次的选择
+        viewMode: storage.get('problem-view-mode') === 'split' ? 'split' : 'stack',
+        // 左右分栏比例（题面宽度占比，20~80），以及三个面板的显隐
+        splitRatio: (typeof savedRatio === 'number' && savedRatio >= 20 && savedRatio <= 80) ? savedRatio : 42,
+        showStatement: savedPanes.statement !== false,
+        showCode: savedPanes.code !== false,
+        showInfo: savedPanes.info !== false,
         editorSettings: {
           theme: 'vs',
           fontSize: 14,
@@ -488,6 +557,58 @@
         if (!this.editorThemePicked) {
           this.theme = defaultEditorTheme()
         }
+      },
+      onViewModeChange (val) {
+        this.viewMode = val
+        storage.set('problem-view-mode', val)
+      },
+      // 题面 / 代码 / 右侧信息 三个面板的显隐（VS Code 式）
+      togglePane (pane) {
+        if (pane === 'statement') {
+          this.showStatement = !this.showStatement
+        } else if (pane === 'code') {
+          this.showCode = !this.showCode
+        } else if (pane === 'info') {
+          this.showInfo = !this.showInfo
+        }
+        storage.set('problem-pane-visibility', {
+          statement: this.showStatement,
+          code: this.showCode,
+          info: this.showInfo
+        })
+      },
+      // 拖动中间分割条：只改 splitRatio，宽度交给 computed 的 flex 样式
+      startResize () {
+        if (!this.canResizePanes) {
+          return
+        }
+        const panes = this.$el.querySelector('.problem-panes')
+        if (!panes) {
+          return
+        }
+        const rect = panes.getBoundingClientRect()
+        this.$el.classList.add('is-resizing')
+        document.body.style.cursor = 'col-resize'
+        document.body.style.userSelect = 'none'
+        const onMove = (ev) => {
+          let ratio = ((ev.clientX - rect.left) / rect.width) * 100
+          ratio = Math.max(20, Math.min(80, ratio))
+          this.splitRatio = Math.round(ratio * 10) / 10
+        }
+        const onUp = () => {
+          document.removeEventListener('mousemove', onMove)
+          document.removeEventListener('mouseup', onUp)
+          this.$el.classList.remove('is-resizing')
+          document.body.style.cursor = ''
+          document.body.style.userSelect = ''
+          storage.set('problem-split-ratio', this.splitRatio)
+        }
+        document.addEventListener('mousemove', onMove)
+        document.addEventListener('mouseup', onUp)
+      },
+      resetSplit () {
+        this.splitRatio = 42
+        storage.set('problem-split-ratio', 42)
       },
       // 把当前代码/语言/主题写进 localStorage（与 beforeRouteLeave 同一把 key、同一份载荷）
       saveDraftNow () {
@@ -705,6 +826,23 @@
         // Disable template matching for exam contests
         return !this.isExamContest
       },
+      isSplitView () {
+        return this.viewMode === 'split'
+      },
+      // 左右模式下「题面 + 代码」同时显示，才需要中间可拖动的分割条
+      canResizePanes () {
+        return this.isSplitView && this.showStatement && this.showCode
+      },
+      // 题面栏宽度：左右模式下按拖动比例，代码隐藏时占满，其余情况交给基础 CSS
+      statementPaneStyle () {
+        if (!this.isSplitView || !this.showStatement) {
+          return null
+        }
+        if (!this.showCode) {
+          return {flex: '1 1 auto'}
+        }
+        return {flex: '0 0 ' + this.splitRatio + '%'}
+      },
       contestEnded () {
         return this.contestStatus === CONTEST_STATUS.ENDED
       },
@@ -753,6 +891,184 @@
     margin-left: 8px;
   }
 
+  // 工作区工具栏：布局切换 + 题面/代码/信息显隐，统一用同一套图标按钮
+  .workspace-bar {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    margin-bottom: 10px;
+
+    .workspace-label {
+      display: flex;
+      align-items: center;
+      margin-right: 10px;
+      font-size: 13px;
+      color: var(--c-text-3);
+
+      .ivu-icon {
+        margin-right: 4px;
+        font-size: 15px;
+      }
+    }
+
+    .ws-group {
+      display: flex;
+      align-items: center;
+      padding: 2px;
+      background: var(--c-bg-soft);
+      border: 1px solid var(--c-border);
+      border-radius: 6px;
+
+      // Tooltip 会在按钮外包一层 .ivu-tooltip，按钮之间的间距要落在这一层
+      > .ivu-tooltip + .ivu-tooltip {
+        margin-left: 2px;
+      }
+    }
+
+    .ws-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 24px;
+      padding: 0;
+      border: none;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--c-text-3);
+      font-size: 15px;
+      line-height: 1;
+      cursor: pointer;
+      transition: background-color .15s, color .15s, opacity .15s;
+
+      &:hover {
+        color: var(--c-brand);
+        background: var(--c-bg-card);
+      }
+
+      &:focus {
+        outline: none;
+      }
+
+      // 选中（布局）或可见（面板）用同一套高亮；隐藏的按钮压暗
+      &.is-active {
+        color: var(--c-brand);
+        background: var(--c-brand-tint);
+      }
+
+      &.is-off {
+        opacity: .4;
+
+        &:hover {
+          opacity: 1;
+        }
+      }
+    }
+
+    .ws-sep {
+      width: 1px;
+      height: 18px;
+      margin: 0 8px;
+      background: var(--c-border);
+    }
+  }
+
+  // 左右双栏：题面左、编辑器右，各自独立滚动。
+  // 只在宽屏生效；≤900px 时回退成上下布局（否则两栏都太窄没法写代码）。
+  .problem-page.is-split {
+    .problem-panes {
+      display: flex;
+      align-items: stretch;
+    }
+
+    .statement-pane,
+    .code-pane {
+      // 视口高 - 顶栏(60) - content-app 上边距(80) - 工作区工具条(~40) - 余量
+      height: calc(100vh - 140px);
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+    }
+
+    .statement-pane {
+      flex: 0 0 42%;
+      min-width: 300px;
+      padding-right: 2px; // 给滚动条留一点位置，避免压住题面
+    }
+
+    .code-pane {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+
+    // 参考 VS Code：中间分割条可拖动，双击恢复默认比例
+    .pane-splitter {
+      flex: 0 0 14px;
+      align-self: stretch;
+      display: flex;
+      justify-content: center;
+      cursor: col-resize;
+      border-radius: 4px;
+
+      &:hover {
+        background: var(--c-bg-soft);
+      }
+
+      .pane-splitter-grip {
+        width: 2px;
+        align-self: stretch;
+        background: var(--c-border);
+        border-radius: 2px;
+        transition: background-color .15s;
+      }
+
+      &:hover .pane-splitter-grip {
+        background: var(--c-brand);
+      }
+    }
+
+    #submit-code {
+      margin-top: 0;
+      margin-bottom: 0;
+    }
+  }
+
+  // 拖动中：高亮分割条（光标/禁选由 startResize 内联设置，这里是 scoped 样式，管不到 body）
+  .problem-page.is-resizing {
+    .pane-splitter-grip {
+      background: var(--c-brand);
+    }
+  }
+
+  @media screen and (max-width: 1200px) {
+    .problem-page.is-split {
+      .statement-pane,
+      .code-pane {
+        // content-app 的 margin-top 在窄屏是 160
+        height: calc(100vh - 220px);
+      }
+    }
+  }
+
+  @media screen and (max-width: 900px) {
+    .problem-page.is-split {
+      .problem-panes {
+        display: block;
+      }
+
+      .statement-pane,
+      .code-pane {
+        height: auto;
+        min-width: 0;
+        overflow: visible;
+      }
+
+      .code-pane {
+        margin-top: 20px;
+      }
+    }
+  }
+
   .flex-container {
     #problem-main {
       flex: auto;
@@ -767,6 +1083,8 @@
     #right-column {
       flex: none;
       width: 220px;
+      // 与顶部工作区工具条对齐（组高 30 + margin-bottom 10）
+      margin-top: 40px;
     }
   }
 

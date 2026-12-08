@@ -438,8 +438,21 @@
         // attaches wheel handlers with useCapture that eat all wheel input
         // even when the editor is full-height and needs no inner scroll.
         // We intercept at the capture phase (before Monaco's handler fires)
-        // and redirect the scroll to the page.
+        // and redirect the scroll to the nearest scrollable ancestor — 做题页
+        // 的「左右视图」给代码栏自己的滚动容器；没有这样的祖先时才退回整页。
         this.$refs.editorContainer.addEventListener('wheel', (e) => {
+          let el = this.$refs.editorContainer.parentElement
+          while (el && el !== document.body && el !== document.documentElement) {
+            const overflowY = window.getComputedStyle(el).overflowY
+            if ((overflowY === 'auto' || overflowY === 'scroll') &&
+                el.scrollHeight > el.clientHeight + 1) {
+              el.scrollBy(0, e.deltaY)
+              e.preventDefault()
+              e.stopPropagation()
+              return
+            }
+            el = el.parentElement
+          }
           window.scrollBy(0, e.deltaY)
           e.preventDefault()
           e.stopPropagation()
