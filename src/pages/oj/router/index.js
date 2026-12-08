@@ -20,22 +20,39 @@ const router = new VueRouter({
   routes
 })
 
-// 全局身份确认
+// 考试模式下允许停留的路由（必须属于本场考试）
+const EXAM_ALLOWED_ROUTES = [
+  'contest-details',
+  'contest-problem-list',
+  'contest-problem-details',
+  'contest-announcement-list',
+  'contest-submission-list'
+]
+
+// 全局身份确认 + 考试模式路由守卫
 router.beforeEach((to, from, next) => {
   Vue.prototype.$Loading.start()
-  if (to.matched.some(record => record.meta.requiresAuth)) {
-    if (!storage.get(STORAGE_KEY.AUTHED)) {
-      Vue.prototype.$error('Please login first')
-      store.commit(types.CHANGE_MODAL_STATUS, {mode: 'login', visible: true})
-      next({
-        name: 'home'
-      })
-    } else {
-      next()
-    }
-  } else {
-    next()
+  if (to.matched.some(record => record.meta.requiresAuth) && !storage.get(STORAGE_KEY.AUTHED)) {
+    Vue.prototype.$error('Please login first')
+    store.commit(types.CHANGE_MODAL_STATUS, {mode: 'login', visible: true})
+    next({
+      name: 'home'
+    })
+    return
   }
+
+  const examMode = store.state.website.exam_mode
+  if (examMode && examMode.active && examMode.locked && to.name !== 'logout') {
+    const sameContest = String(to.params.contestID) === String(examMode.contest_id)
+    if (EXAM_ALLOWED_ROUTES.indexOf(to.name) === -1 || !sameContest) {
+      next({
+        name: 'contest-problem-list',
+        params: {contestID: String(examMode.contest_id)}
+      })
+      return
+    }
+  }
+  next()
 })
 
 router.afterEach((to, from, next) => {

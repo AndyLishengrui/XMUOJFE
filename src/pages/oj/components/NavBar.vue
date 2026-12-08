@@ -2,6 +2,13 @@
   <div id="header">
     <Menu theme="light" mode="horizontal" @on-select="handleRoute" :active-name="activeMenu" class="oj-menu">
       <div class="logo"><span>{{website.website_name}}</span></div>
+      <template v-if="examLocked">
+        <Menu-item :name="examProblemsPath">
+          <Icon type="trophy"></Icon>
+          本场考试
+        </Menu-item>
+      </template>
+      <template v-else>
       <Menu-item name="/">
         <Icon type="home"></Icon>
         {{$t('m.Home')}}
@@ -50,8 +57,9 @@
           {{$t('m.FAQ')}}
         </Menu-item>
       </Submenu>
+      </template>
       <div class="right-menu">
-        <template v-if="isAuthenticated">
+        <template v-if="isAuthenticated && !examLocked">
           <div class="notif-bell" @click="goNotifications">
             <Badge :count="unreadCount" :overflow-count="99">
               <!-- ⚠️ 原来写的是 ios-notifications-outline —— 这个 iView 构建里**没有这个图标**，
@@ -81,11 +89,11 @@
               <Icon type="arrow-down-b"></Icon>
             </Button>
             <Dropdown-menu slot="list">
-              <Dropdown-item name="/user-home">{{$t('m.MyHome')}}</Dropdown-item>
-              <Dropdown-item name="/status?myself=1">{{$t('m.MySubmissions')}}</Dropdown-item>
-              <Dropdown-item name="/messages">站内信</Dropdown-item>
-              <Dropdown-item name="/setting/profile">{{$t('m.Settings')}}</Dropdown-item>
-              <Dropdown-item v-if="isAdminRole" name="/admin">{{$t('m.Management')}}</Dropdown-item>
+              <Dropdown-item v-if="!examLocked" name="/user-home">{{$t('m.MyHome')}}</Dropdown-item>
+              <Dropdown-item v-if="!examLocked" name="/status?myself=1">{{$t('m.MySubmissions')}}</Dropdown-item>
+              <Dropdown-item v-if="!examLocked" name="/messages">站内信</Dropdown-item>
+              <Dropdown-item v-if="!examLocked" name="/setting/profile">{{$t('m.Settings')}}</Dropdown-item>
+              <Dropdown-item v-if="isAdminRole && !examLocked" name="/admin">{{$t('m.Management')}}</Dropdown-item>
               <Dropdown-item divided name="/logout">{{$t('m.Logout')}}</Dropdown-item>
             </Dropdown-menu>
           </Dropdown>
@@ -95,7 +103,7 @@
              ⚠️ 绝不能整页刷新 —— 刷新不触发路由的 beforeRouteLeave，
                 会把题目页编辑器里没保存的代码清空（学生反馈的真实事故）。
              站点用 set_theme.sh 把外观钉死成某一套时，这里整个不显示（以站点为准）。 -->
-        <div class="theme-switch" v-if="themeSwitchable" :title="$t('m.Palette')">
+        <div class="theme-switch" v-if="themeSwitchable && !examLocked" :title="$t('m.Palette')">
           <Dropdown trigger="click" placement="bottom-end" @on-click="changeTheme">
             <span class="theme-trigger"><Icon type="ios-sunny-outline" size="22"></Icon></span>
             <Dropdown-menu slot="list">
@@ -150,8 +158,14 @@
     },
     mounted () {
       this.getProfile()
-      this.fetchUnreadCount()
-      this._notifTimer = setInterval(() => { this.fetchUnreadCount() }, UNREAD_POLL_INTERVAL_MS)
+      if (!this.examLocked) {
+        this.fetchUnreadCount()
+      }
+      this._notifTimer = setInterval(() => {
+        if (!this.examLocked) {
+          this.fetchUnreadCount()
+        }
+      }, UNREAD_POLL_INTERVAL_MS)
     },
     beforeDestroy () {
       if (this._notifTimer) {
@@ -198,8 +212,22 @@
       themeSwitchable () {
         return this.themeInfo.switchable === true
       },
+      examMode () {
+        return this.website.exam_mode || {}
+      },
+      examLocked () {
+        return !!(this.examMode.active && this.examMode.locked)
+      },
+      examProblemsPath () {
+        return this.examMode.contest_id
+          ? '/contest/' + this.examMode.contest_id + '/problems'
+          : '/contest'
+      },
       // 跟随路由变化
       activeMenu () {
+        if (this.examLocked) {
+          return this.examProblemsPath
+        }
         return '/' + this.$route.path.split('/')[1]
       },
       modalVisible: {
