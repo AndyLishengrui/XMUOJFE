@@ -74,12 +74,20 @@ const STUB_IMPORTS = [
   [/import\s+\{([^}]*)\}\s+from\s+'vuex'/, (m, names) => `const {${names}} = __stub.vuex`],
   [/import\s+ScreenFull\s+from\s+'[^']*'/, 'const ScreenFull = __stub.Noop'],
   [/import\s+(\w+)\s+from\s+'@oj\/views\/user\/\w+'/, 'const $1 = __stub.Noop'],
+  [/import\s+NavBar\s+from\s+'@oj\/components\/NavBar\.vue'/, 'const NavBar = __stub.NavBar'],
+  [/import\s+Highlight\s+from\s+'[^']*Highlight'/, 'const Highlight = __stub.Noop'],
+  [/import\s+axios\s+from\s+'axios'/, 'const axios = __stub.axios'],
   [/import\s+\{([^}]*)\}\s+from\s+'@\/utils\/constants'/, (m, names) =>
     `const {${names}} = {PAGE_SIZE_OPTS: [30, 50, 100, 200], DEFAULT_PAGE_SIZE: 30,` +
     ` parsePageSize: (r) => {const n = parseInt(r); return [30, 50, 100, 200].indexOf(n) !== -1 ? n : 30},` +
     ` CONTEST_TYPE: {PUBLIC: 0, PASSWORD_PROTECTED: 1, PRIVATE: 2},` +
     ` CONTEST_STATUS_REVERSE: {'-1': {name: 'Ended', color: 'gray'}, '0': {name: 'Under way', color: 'green'},` +
-    ` '1': {name: 'Not started', color: 'blue'}}}`],
+    ` '1': {name: 'Not started', color: 'blue'}},` +
+    ` JUDGE_STATUS: {` +
+    ` '0': {name: 'Accepted', color: 'green', type: 'success'},` +
+    ` '-1': {name: 'Wrong Answer', color: 'red', type: 'error'},` +
+    ` '4': {name: 'Runtime Error', color: 'orange', type: 'warning'},` +
+    ` '8': {name: 'Partially Accepted', color: 'blue', type: 'info'}}}`],
   // 具名导入：`import {a, b} from '@/utils/theme'`
   [/import\s+\{([^}]*)\}\s+from\s+'@\/utils\/theme'/, (m, names) => `const {${names}} = __stub.theme`],
   // 兜底：`@/utils/xxx` 默认导出 → 由 __stub.xxx 提供（必须放在 constants 那条**之后**）
@@ -1159,12 +1167,136 @@ function checkAdminContestList () {
   })()
 }
 
+// 页脚「本站累计访问 N 次」：数字来自 /public/visits/visits.json（nginx 直接提供的静态 JSON），
+// 路径写错 / fetch 失败静默隐藏都是"看起来正常但永远没有数字"的坑，这里挂真实 App.vue 验一遍。
+async function checkFooterVisitCount () {
+  const Noop = {render (h) { return h('div') }}
+  const vuex = {
+    mapActions: () => ({getWebsiteConfig: () => Promise.resolve(), changeDomTitle: () => {}}),
+    mapState: names => {
+      const o = {}
+      ;(names || []).forEach(n => { o[n] = () => (n === 'website' ? {website_footer: ''} : null) })
+      return o
+    }
+  }
+  const App = buildSFC('src/pages/oj/App.vue', {NavBar: Noop, vuex})
+  const calls = []
+  const prevFetch = global.fetch
+  global.fetch = url => {
+    calls.push(url)
+    return Promise.resolve({ok: true, json: () => Promise.resolve({pv: 1234567})})
+  }
+  let vm
+  const errs = []
+  const prevHandler = Vue.config.errorHandler
+  // 这条用例只关心页脚：App.vue 的 $route watcher 和 <router-view> 都跟它无关，
+  // 而 vue-router 的全局 getter 在无真实 router 的 jsdom 里会炸 —— 直接绕开。
+  App.watch = undefined
+  const prevRouterView = Vue.options.components['router-view']
+  Vue.component('router-view', {render (h) { return h('div') }})
+  Vue.config.errorHandler = e => errs.push(e && e.message ? e.message : String(e))
+  try {
+    vm = new Vue(App).$mount()
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const first = (vm.$el.textContent || '').replace(/\s+/g, ' ')
+    const firstOk = first.indexOf('本站累计访问 1,234,567 次') !== -1
+    vm.visitCount = 987654321          // 千分位再验一个大数
+    await Vue.nextTick()
+    const bigOk = (vm.$el.textContent || '').indexOf('987,654,321 次') !== -1
+    const urlOk = calls.length === 1 && calls[0] === '/public/visits/visits.json'
+    return {
+      name: '页脚累计访问：读 /public/visits/visits.json 并显示千分位',
+      ok: firstOk && bigOk && urlOk,
+      detail: `请求 ${JSON.stringify(calls)} / 1,234,567 → ${firstOk ? '✅' : '❌'}` +
+              ` / 987,654,321 → ${bigOk ? '✅' : '❌'}` +
+              (errs.length ? ` / 渲染异常：${errs.join(' | ')}` : '')
+    }
+  } catch (e) {
+    return {name: '页脚累计访问：读 /public/visits/visits.json 并显示千分位',
+            ok: false, detail: '挂载/断言异常：' + e.message}
+  } finally {
+    Vue.config.errorHandler = prevHandler
+    if (prevRouterView) Vue.component('router-view', prevRouterView)
+    if (vm) vm.$destroy()
+    global.fetch = prevFetch
+  }
+}
+
+// 2026-11-02：报告 v2 卡片。必须真渲染：模板里引用了 computed 的属性，
+// eslint 查不出 undefined；同时验证旧报告回退和 RE(4) 也会拉取报告。
+function checkCoachReportCard () {
+  const name = '算法助教卡片：v2 分节 + 旧报告回退 + RE 拉取'
+  const v2 = {
+    code_analysis: '📍 错误位置\n第 7 行：循环条件多了等于号\n\n' +
+      '❌ 原代码\n   7| while i <= n:\n   8|     a[i] += 1\n\n' +
+      '✅ 最小修改\n   while i < n:\n       a[i] += 1',
+    hints: '🧠 为什么\ni 从 0 开始时越界。\n\n🧪 自测\n输入 1，期望 1。',
+    common_pitfall: '循环边界｜注意 < 与 <=',
+    status: 'done',
+    ac_after: 0
+  }
+  const old = {code_analysis: '旧报告正文\n\n---\n\ncode', hints: '旧提示',
+               common_pitfall: '旧陷阱'}
+  let current = v2
+  const calls = []
+  const axios = {
+    get: (url) => { calls.push(url); return Promise.resolve({data: current}) },
+    post: () => Promise.resolve({data: {}})
+  }
+  const Submission = buildSFC('src/pages/oj/views/submission/SubmissionDetails.vue', {
+    api: {
+      getSubmission: () => Promise.resolve({data: {data: {
+        result: 4, username: 'u', problem: 'P', code: '', language: 'python',
+        memory: 0, cpu_time: 0,
+        statistic_info: {time_cost: '', memory_cost: ''}
+      }}})
+    },
+    Noop: {render (h) { return h('div', this.$slots.default) }},
+    utils: {submissionMemoryFormat: () => '', submissionTimeFormat: () => ''},
+    axios: axios
+  })
+  const errors = []
+  const prevHandler = Vue.config.errorHandler
+  Vue.config.errorHandler = e => errors.push(e && e.message ? e.message : String(e))
+  const vm = new Vue(Submission).$mount()
+  return new Promise(resolve => setTimeout(() => {
+    const text1 = vm.$el.textContent || ''
+    const okV2 = text1.indexOf('📍 错误位置') !== -1 &&
+      text1.indexOf('❌ 原代码') !== -1 &&
+      text1.indexOf('✅ 最小修改') !== -1 &&
+      text1.indexOf('🧠 为什么') !== -1 &&
+      text1.indexOf('🧪 自测') !== -1 &&
+      text1.indexOf('7| while i <= n:') !== -1 &&
+      text1.indexOf('🏷 常见陷阱') !== -1
+    vm.coachReport = old
+    Vue.nextTick(() => {
+      const text2 = vm.$el.textContent || ''
+      const okOld = text2.indexOf('📋 代码分析') !== -1 &&
+        text2.indexOf('旧报告正文') !== -1 &&
+        text2.indexOf('📍 错误位置') === -1
+      const okRE = calls.length > 0 && calls[0].indexOf('/coach/reports/u/P') === 0
+      Vue.config.errorHandler = prevHandler
+      vm.$destroy()
+      resolve({
+        name: name,
+        ok: okV2 && okOld && okRE && errors.length === 0,
+        detail: `v2=${okV2} / 旧报告回退=${okOld} / RE 拉取=${okRE} (${calls[0] || '无'})` +
+          (errors.length ? ' / 异常：' + errors.join(' | ') : '')
+      })
+    })
+  }, 50))
+}
+
 // ── 跑 ───────────────────────────────────────────────────────────
+// ⚠️ checkCoachReportCard 必须在第一个 Vue.use(VueRouter) 之前跑：
+//    vue-router 会把 $route 换成依赖 _routerRoot 的 getter，无 router 的组件会炸。
 const cases = [checkAnnouncements, checkPaletteSwitch, checkRankFrozenColumns, checkNavIconGlyphs,
+               checkCoachReportCard,
                checkContestListNav, checkContestListNavBehavior, checkContestTypeIcons,
                checkContestCountdown,
                checkThemeSwitch, checkDraftGuard, checkThemeSafeSwap, checkMonacoLazy,
-               checkUnreadPollInterval, checkTeacherFilterDropdown, checkAdminContestList]
+               checkUnreadPollInterval, checkTeacherFilterDropdown, checkAdminContestList,
+               checkFooterVisitCount]
 
 ;(async () => {
   const results = []

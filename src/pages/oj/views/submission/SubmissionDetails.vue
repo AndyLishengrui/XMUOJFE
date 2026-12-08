@@ -36,7 +36,7 @@
       <Highlight :code="submission.code" :language="submission.language" :border-color="status.color"></Highlight>
     </Col>
 
-    <!-- 算法助教分析：WA 或 Partial 时显示，无报告则零影响 -->
+    <!-- 算法助教分析：WA / Partial / Runtime Error 时显示，无报告则零影响 -->
     <Col v-if="coachReport" :span="20" style="margin-top: 18px;">
       <div style="background: var(--c-bg-card); border: 1px solid var(--c-border-strong); border-radius: 6px; padding: 20px 24px;">
         <div style="font-size: 18px; font-weight: 700; margin-bottom: 16px; color: var(--c-text-1); border-bottom: 2px solid var(--c-brand-tint); padding-bottom: 10px;">
@@ -44,18 +44,50 @@
           <span v-if="coachReport.status === 'done'" style="background: var(--c-success-tint); color: var(--c-success); font-size: 12px; margin-left: 10px; padding: 2px 10px; border-radius: 10px;">已确认</span>
           <span v-if="coachReport.ac_after" style="background: var(--c-warning-tint); color: var(--c-warning); font-size: 12px; margin-left: 10px; padding: 2px 10px; border-radius: 10px;">🎉 已AC</span>
         </div>
-        <div v-if="coachReport.code_analysis" style="margin-bottom: 14px; background: var(--c-bg-soft); border-radius: 4px; padding: 14px 16px;">
-          <div style="font-weight: 700; color: var(--c-text-1); margin-bottom: 8px; font-size: 15px;">📋 代码分析</div>
-          <div style="white-space: pre-wrap; color: var(--c-text-1); line-height: 1.8; font-size: 15px;">{{coachReport.code_analysis}}</div>
-        </div>
-        <div v-if="coachReport.hints" style="margin-bottom: 14px; background: var(--c-bg-soft); border-radius: 4px; padding: 14px 16px;">
-          <div style="font-weight: 700; color: var(--c-text-1); margin-bottom: 8px; font-size: 15px;">💡 改进提示</div>
-          <div style="white-space: pre-wrap; color: var(--c-text-1); line-height: 1.8; font-size: 15px;">{{coachReport.hints}}</div>
-        </div>
-        <div v-if="coachReport.common_pitfall" style="margin-bottom: 14px; background: var(--c-bg-soft); border-radius: 4px; padding: 14px 16px;">
-          <div style="font-weight: 700; color: var(--c-text-1); margin-bottom: 8px; font-size: 15px;">⚠️ 常见陷阱</div>
-          <div style="white-space: pre-wrap; color: var(--c-text-1); line-height: 1.8; font-size: 15px;">{{coachReport.common_pitfall}}</div>
-        </div>
+        <!-- 报告 v2：定位 → 原代码 → 最小修改 / 为什么 / 自测 -->
+        <template v-if="coachV2">
+          <div v-if="coachV2.location" class="coach-section">
+            <div class="coach-section-title">📍 {{ coachV2.locationTitle || '错误位置' }}</div>
+            <div class="coach-text">{{ coachV2.location }}</div>
+          </div>
+          <div v-if="coachV2.original" class="coach-section">
+            <div class="coach-section-title">❌ 原代码</div>
+            <pre class="coach-original">{{ coachV2.original }}</pre>
+          </div>
+          <div v-if="coachV2.fix" class="coach-section">
+            <div class="coach-section-title">✅ {{ coachV2.fixTitle || '修改' }}</div>
+            <Highlight v-if="coachV2.fixIsCode" :code="coachV2.fix" :language="submission.language" border-color="var(--c-success)" />
+            <div v-else class="coach-text">{{ coachV2.fix }}</div>
+          </div>
+          <div v-if="coachV2.why" class="coach-section">
+            <div class="coach-section-title">🧠 为什么</div>
+            <div class="coach-text">{{ coachV2.why }}</div>
+          </div>
+          <div v-if="coachV2.test" class="coach-section">
+            <div class="coach-section-title">🧪 自测</div>
+            <div class="coach-text">{{ coachV2.test }}</div>
+          </div>
+          <div v-if="coachReport.common_pitfall" class="coach-section">
+            <div class="coach-section-title">🏷 常见陷阱</div>
+            <div class="coach-text">{{ coachReport.common_pitfall }}</div>
+          </div>
+        </template>
+
+        <!-- 旧报告：保持原来的三段纯文本 -->
+        <template v-else>
+          <div v-if="coachReport.code_analysis" style="margin-bottom: 14px; background: var(--c-bg-soft); border-radius: 4px; padding: 14px 16px;">
+            <div style="font-weight: 700; color: var(--c-text-1); margin-bottom: 8px; font-size: 15px;">📋 代码分析</div>
+            <div style="white-space: pre-wrap; color: var(--c-text-1); line-height: 1.8; font-size: 15px;">{{coachReport.code_analysis}}</div>
+          </div>
+          <div v-if="coachReport.hints" style="margin-bottom: 14px; background: var(--c-bg-soft); border-radius: 4px; padding: 14px 16px;">
+            <div style="font-weight: 700; color: var(--c-text-1); margin-bottom: 8px; font-size: 15px;">💡 改进提示</div>
+            <div style="white-space: pre-wrap; color: var(--c-text-1); line-height: 1.8; font-size: 15px;">{{coachReport.hints}}</div>
+          </div>
+          <div v-if="coachReport.common_pitfall" style="margin-bottom: 14px; background: var(--c-bg-soft); border-radius: 4px; padding: 14px 16px;">
+            <div style="font-weight: 700; color: var(--c-text-1); margin-bottom: 8px; font-size: 15px;">⚠️ 常见陷阱</div>
+            <div style="white-space: pre-wrap; color: var(--c-text-1); line-height: 1.8; font-size: 15px;">{{coachReport.common_pitfall}}</div>
+          </div>
+        </template>
         <!-- Feedback buttons -->
         <div v-if="!fbSubmitted" style="margin-top: 18px; padding-top: 16px; border-top: 2px solid var(--c-border);">
           <div style="font-size: 15px; color: var(--c-text-2); margin-bottom: 10px; font-weight: 500;">💬 这个分析对你有帮助吗？</div>
@@ -193,8 +225,9 @@
             }
           }
           this.submission = data
-          // WA (-1) 或 Partial Accepted (8) 时获取助教分析，非阻塞
-          if ((data.result === -1 || data.result === 8) && data.problem && !data.contest_is_exam) {
+          // WA (-1)、Partial Accepted (8) 或 Runtime Error (4) 时获取助教分析，非阻塞
+          if ((data.result === -1 || data.result === 8 || data.result === 4) &&
+            data.problem && !data.contest_is_exam) {
             this.fetchCoachReport(data.username, data.problem)
           }
         }, () => {
@@ -218,6 +251,32 @@
             // 无报告或请求失败 → 不显示，零影响
             this.coachReport = null
           })
+      },
+      // 报告 v2 文本按行首 emoji 切成小节：📍 错误位置 / ❌ 原代码 / ✅ 修改 ...
+      splitCoachSections (text) {
+        const sections = {}
+        const markerRe = /^\s*(📍|❌|✅|🧠|🧪)\s*(.*)$/
+        let current = null
+        const lines = (text || '').split('\n')
+        lines.forEach(line => {
+          const m = line.match(markerRe)
+          if (m) {
+            current = m[1]
+            sections[current] = {title: m[2].trim(), body: []}
+          } else if (current) {
+            sections[current].body.push(line)
+          }
+        })
+        Object.keys(sections).forEach(k => {
+          sections[k].body = sections[k].body.join('\n').replace(/^\n+|\n+$/g, '')
+        })
+        return sections
+      },
+      // 后端在 FIX 代码前统一加了 3 个空格；还原成可高亮的代码
+      stripCoachIndent (text) {
+        return (text || '').split('\n').map(line => {
+          return line.indexOf('   ') === 0 ? line.slice(3) : line
+        }).join('\n')
       },
       submitCoachFeedback (type) {
         if (this.fbSubmitted) return
@@ -250,6 +309,29 @@
       }
     },
     computed: {
+      // 新报告（v2）才拆小节；没有 📍 的旧报告返回 null，走原来的纯文本渲染
+      coachV2 () {
+        const report = this.coachReport
+        if (!report) return null
+        const codeAnalysis = report.code_analysis || ''
+        if (!/(^|\n)\s*📍/.test(codeAnalysis)) return null
+        const ca = this.splitCoachSections(codeAnalysis)
+        const hints = this.splitCoachSections(report.hints || '')
+        const fixSection = ca['✅']
+        const fixTitle = fixSection ? fixSection.title : ''
+        const fix = fixSection ? this.stripCoachIndent(fixSection.body) : ''
+        return {
+          location: ca['📍'] ? ca['📍'].body : '',
+          locationTitle: ca['📍'] ? ca['📍'].title : '',
+          original: ca['❌'] ? ca['❌'].body : '',
+          fix: fix,
+          fixTitle: fixTitle,
+          // “修改思路”是文字说明，不交给 highlight.js；最小修改/正确代码才是代码
+          fixIsCode: !!fix && !/思路/.test(fixTitle),
+          why: hints['🧠'] ? hints['🧠'].body : '',
+          test: hints['🧪'] ? hints['🧪'].body : ''
+        }
+      },
       status () {
         return {
           type: JUDGE_STATUS[this.submission.result].type,
@@ -268,6 +350,41 @@
 </script>
 
 <style scoped lang="less">
+  .coach-section {
+    margin-bottom: 14px;
+    background: var(--c-bg-soft);
+    border-radius: 4px;
+    padding: 14px 16px;
+  }
+
+  .coach-section-title {
+    font-weight: 700;
+    color: var(--c-text-1);
+    margin-bottom: 8px;
+    font-size: 15px;
+  }
+
+  .coach-text {
+    white-space: pre-wrap;
+    color: var(--c-text-1);
+    line-height: 1.8;
+    font-size: 15px;
+  }
+
+  .coach-original {
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: 4px;
+    border-left: 3px solid var(--c-error);
+    background: var(--c-hl-bg);
+    color: var(--c-hl-fg);
+    font-family: Menlo, Monaco, Consolas, 'Courier New', monospace;
+    font-size: 13px;
+    line-height: 1.6;
+    overflow-x: auto;
+    white-space: pre;
+  }
+
   #status {
     .title {
       font-size: 20px;

@@ -7,6 +7,7 @@
       </transition>
       <div class="footer">
         <p v-html="website.website_footer"></p>
+        <p v-if="visitCount !== null" class="visit-count">本站累计访问 {{ visitCountText }} 次</p>
         <p>Powered by <a href="https://github.com/QingdaoU/OnlineJudge">OnlineJudge</a>
           <span v-if="version">&nbsp; Version: {{ version }}</span>
         </p>
@@ -27,7 +28,8 @@
     },
     data () {
       return {
-        version: process.env.VERSION
+        version: process.env.VERSION,
+        visitCount: null
       }
     },
     created () {
@@ -38,12 +40,27 @@
     },
     mounted () {
       this.getWebsiteConfig()
+      this.fetchVisitCount()
     },
     methods: {
-      ...mapActions(['getWebsiteConfig', 'changeDomTitle'])
+      ...mapActions(['getWebsiteConfig', 'changeDomTitle']),
+      fetchVisitCount () {
+        // 由 /home/ubuntu/visit_counter/update_visits.py 定时从 nginx 日志生成
+        fetch('/public/visits/visits.json', {cache: 'no-store'})
+          .then(res => res.ok ? res.json() : null)
+          .then(data => {
+            if (data && typeof data.pv === 'number' && data.pv >= 0) {
+              this.visitCount = data.pv
+            }
+          })
+          .catch(() => {})
+      }
     },
     computed: {
-      ...mapState(['website'])
+      ...mapState(['website']),
+      visitCountText () {
+        return String(this.visitCount).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+      }
     },
     watch: {
       'website' () {
