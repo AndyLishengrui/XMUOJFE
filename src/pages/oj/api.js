@@ -187,6 +187,10 @@ export default {
       params
     })
   },
+  // 当前用户的教学班（/contest「我的实验」默认视图）
+  getContestMyInfo () {
+    return ajax('contest_my_info', 'get')
+  },
   getContest (id) {
     return ajax('contest', 'get', {
       params: {

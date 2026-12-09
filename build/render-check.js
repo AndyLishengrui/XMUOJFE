@@ -315,7 +315,9 @@ function checkContestListNavBehavior () {
     getContestList (offset, limit, query) {
       calls.push((query && query.category) || '')
       return new Promise(() => {})       // 永不 resolve
-    }
+    },
+    getContestTeachers: () => Promise.resolve({data: {data: []}}),
+    getContestMyInfo: () => Promise.resolve({data: {data: {classes: []}}})
   }
   const vuex = {
     mapGetters: names => {
@@ -392,7 +394,11 @@ function checkContestTypeIcons () {
   if (!Vue.options.components.Icon) {
     Vue.component('Icon', {props: ['type'], render (h) { return h('i', {class: 'ivu-icon ivu-icon-' + this.type}) }})
   }
-  const api = {getContestList: () => Promise.resolve({data: {data: {results: [], total: 0}}})}
+  const api = {
+    getContestList: () => Promise.resolve({data: {data: {results: [], total: 0}}}),
+    getContestTeachers: () => Promise.resolve({data: {data: []}}),
+    getContestMyInfo: () => Promise.resolve({data: {data: {classes: []}}})
+  }
   const vuex = {mapGetters: names => {const o = {}; (names || []).forEach(n => {o[n] = () => undefined}); return o}}
   const Noop = {render (h) { return h('div') }}
   const prevLoading = Vue.prototype.$Loading
@@ -869,7 +875,8 @@ function checkTeacherFilterDropdown () {
     getContestList: () => Promise.resolve({data: {data: {results: [], total: 0}}}),
     getContestTeachers: (params) => Promise.resolve({
       data: {data: (params || {}).category === 'question_bank' ? [TEACHERS[0]] : TEACHERS}
-    })
+    }),
+    getContestMyInfo: () => Promise.resolve({data: {data: {classes: []}}})
   }
   const vuex = {mapGetters: names => {const o = {}; (names || []).forEach(n => {o[n] = () => undefined}); return o}}
   const Noop = {render (h) { return h('div') }}
@@ -985,6 +992,205 @@ function checkTeacherFilterDropdown () {
     } catch (e) {
       cleanup()
       return {name: '比赛列表：任课老师从文本框改成可点选下拉菜单', ok: false, detail: '用例本身异常：' + e.message}
+    }
+  })()
+}
+
+// 2026-12-09：「我的实验」默认视图。
+// 老师进 /contest 默认 owner=自己；学生用本机记住的老师；显式 ?all=1 / ?owner= / ?keyword= 优先。
+function checkMyContestDefault () {
+  const VueRouter = require('vue-router')
+  if (!checkMyContestDefault._installed) {
+    Vue.use(VueRouter)
+    checkMyContestDefault._installed = true
+  }
+  const prevLoading = Vue.prototype.$Loading
+  Vue.prototype.$Loading = {start () {}, finish () {}, error () {}}
+  // jsdom 9 没有 localStorage；本用例要验「学生选择被记住」，补一个内存实现。
+  const lsData = {}
+  const ls = {
+    getItem: k => (Object.prototype.hasOwnProperty.call(lsData, k) ? lsData[k] : null),
+    setItem: (k, v) => { lsData[k] = String(v) },
+    removeItem: k => { delete lsData[k] }
+  }
+  try {
+    Object.defineProperty(window, 'localStorage', {value: ls, configurable: true})
+  } catch (e) {
+    window.localStorage = ls
+  }
+  ;['Dropdown', 'DropdownMenu', 'DropdownItem', 'Icon', 'Table', 'Alert', 'Input'].forEach(name => {
+    Vue.component(name, {render (h) { return h('div', {staticClass: name}, this.$slots.default) }})
+  })
+  const vuexFor = user => ({
+    mapGetters: names => {
+      const o = {}
+      ;(names || []).forEach(n => {
+        if (n === 'user') o[n] = () => user
+        else if (n === 'isAuthenticated') o[n] = () => Boolean(user && user.id)
+        else if (n === 'isAdminRole') o[n] = () => Boolean(user &&
+          (user.admin_type === 'Admin' || user.admin_type === 'Super Admin'))
+        else o[n] = () => undefined
+      })
+      return o
+    }
+  })
+  const settle = () => new Promise(resolve => setTimeout(resolve, 60))
+  const mounted = []
+
+  const mount = (user, calls, myInfo) => {
+    const api = {
+      getContestList: (offset, limit, params) => {
+        calls.push(Object.assign({offset, limit}, params))
+        return Promise.resolve({data: {data: {results: [], total: 0}}})
+      },
+      getContestTeachers: () => Promise.resolve({data: {data: [
+        {username: 'andy', real_name: '李胜睿'},
+        {username: 'hlzeng', real_name: '曾华琳'}
+      ]}}),
+      getContestMyInfo: () => Promise.resolve({data: {data: myInfo || {classes: []}}})
+    }
+    const Noop = {render (h) { return h('div') }}
+    const ContestList = buildSFC('src/pages/oj/views/contest/ContestList.vue',
+      {api, Pagination: Noop, vuex: vuexFor(user), Noop,
+       utils: {filterEmptyValue: o => o}, time: {utcToLocal: () => ''}})
+    // 筛选栏在 Panel 的 slot="extra" 里；全局 Panel 桩只渲染 default，必须补上三个 slot。
+    ContestList.components = Object.assign({}, ContestList.components, {
+      Panel: {render (h) { return h('div', [this.$slots.title, this.$slots.extra, this.$slots.default]) }}
+    })
+    const router = new VueRouter({
+      mode: 'abstract',
+      routes: [
+        {name: 'contest-list', path: '/contest', component: ContestList, meta: {category: 'experiment'}},
+        {name: 'question-bank-list', path: '/question-bank', component: ContestList, meta: {category: 'question_bank'}}
+      ]
+    })
+    router.push('/contest')
+    const root = new Vue({router, render: h => h('router-view')})
+    root.$mount()
+    document.body.appendChild(root.$el)
+    mounted.push(root)
+    const push = to => new Promise(resolve => {
+      const timer = setTimeout(() => resolve('TIMEOUT'), 600)
+      router.push(to, () => { clearTimeout(timer); resolve('OK') }, () => { clearTimeout(timer); resolve('ERR') })
+    })
+    const find = () => {
+      let found = null
+      const walk = c => c.forEach(x => {
+        if (x.$options.name === 'contest-list') found = x
+        else walk(x.$children)
+      })
+      walk(root.$children)
+      return found
+    }
+    return {router, root, push, find}
+  }
+
+  const cleanup = () => {
+    mounted.forEach(root => {
+      if (root.$el && root.$el.parentNode) root.$el.parentNode.removeChild(root.$el)
+      root.$destroy()
+    })
+    try { window.localStorage.removeItem('xmuoj_my_teacher') } catch (e) {}
+    Vue.prototype.$Loading = prevLoading
+  }
+
+  return (async () => {
+    const bad = []
+    const lastCall = calls => calls[calls.length - 1] || {}
+    try {
+      // ① 老师：无任何 URL 参数时默认 owner=自己，并显示「全部实验」入口
+      const tCalls = []
+      const teacher = mount({id: 2, username: 'andy', admin_type: 'Admin'}, tCalls)
+      await settle()
+      const tInst = teacher.find()
+      if (!tInst) { cleanup(); return {name: '比赛列表：「我的实验」默认视图', ok: false, detail: '❌ 挂载不出 contest-list 实例'} }
+      let call = lastCall(tCalls)
+      if (call.owner !== 'andy') bad.push(`老师默认 owner=${JSON.stringify(call.owner)}，应 'andy'`)
+      if (!tInst.isMine) bad.push('老师默认视图 isMine=false')
+      if ((teacher.root.$el.textContent || '').indexOf('全部实验') === -1) bad.push('老师看不到「全部实验」入口')
+
+      // ② 一键「全部实验」：URL all=1，owner 清空
+      tInst.onShowAll()
+      await settle()
+      if (teacher.router.currentRoute.query.all !== '1') bad.push('点「全部实验」后 URL 没有 all=1')
+      call = lastCall(tCalls)
+      if (call.owner) bad.push(`点「全部实验」后 owner=${JSON.stringify(call.owner)}，应空`)
+
+      // ③ 显式 ?owner= 优先，不被默认值覆盖
+      await teacher.push('/contest?owner=ZengMing')
+      await settle()
+      call = lastCall(tCalls)
+      if (call.owner !== 'ZengMing') bad.push(`?owner=ZengMing 被覆盖成 ${JSON.stringify(call.owner)}`)
+
+      // ④ 显式搜索 ?keyword= 时不再叠加默认 owner（老链接兼容）
+      await teacher.push('/contest?keyword=Python')
+      await settle()
+      call = lastCall(tCalls)
+      if (call.owner) bad.push(`?keyword= 时不应再叠加 owner，实际 ${JSON.stringify(call.owner)}`)
+
+      // ⑤ 学生有教学班 → 默认 my=1（即使本机还记着别的老师，也以教学班为准）
+      const sCalls = []
+      window.localStorage.setItem('xmuoj_my_teacher', 'DongLin')
+      const student = mount({id: 9, username: '22920262203439', admin_type: 'Regular User'}, sCalls,
+        {classes: [{id: 3, name: 'Python班', term: '2026-2027-1',
+                    teacher: {username: 'hlzeng', real_name: '曾华琳'}}], is_teacher: false})
+      await settle()
+      const sInst = student.find()
+      call = lastCall(sCalls)
+      if (call.my !== '1') bad.push(`学生有教学班时 my=${JSON.stringify(call.my)}，应 '1'`)
+      if (call.owner) bad.push(`学生有教学班时 owner=${JSON.stringify(call.owner)}，应空`)
+      const sText = student.root.$el.textContent || ''
+      if (sText.indexOf('已关联班级') === -1 || sText.indexOf('Python班（曾华琳）') === -1) {
+        bad.push('学生看不到已关联的班级名')
+      }
+      if (sText.indexOf('全部实验') === -1) bad.push('学生看不到「全部实验」入口')
+
+      // ⑥ 学生切「全部实验」→ my 清空、all=1；再切回「只看我的」→ my=1
+      sInst.onShowAll()
+      await settle()
+      call = lastCall(sCalls)
+      if (call.my) bad.push(`点「全部实验」后 my=${JSON.stringify(call.my)}，应空`)
+      if (student.router.currentRoute.query.all !== '1') bad.push('学生点「全部实验」后 URL 没有 all=1')
+      sInst.onShowMyClasses()
+      await settle()
+      call = lastCall(sCalls)
+      if (call.my !== '1') bad.push(`点「只看我的实验」后 my=${JSON.stringify(call.my)}，应 '1'`)
+
+      // ⑦ 学生没有教学班 + 本机记住老师 → 回退到 owner；清空后出现「尚未关联班级」引导
+      const nCalls = []
+      const noClass = mount({id: 10, username: '22920262203542', admin_type: 'Regular User'}, nCalls,
+        {classes: [], is_teacher: false})
+      await settle()
+      const nInst = noClass.find()
+      call = lastCall(nCalls)
+      if (call.owner !== 'DongLin') bad.push(`无教学班学生记住的老师没生效：owner=${JSON.stringify(call.owner)}`)
+      nInst.onTeacherChange('')
+      await settle()
+      await noClass.push('/contest')
+      await settle()
+      call = lastCall(nCalls)
+      if (call.owner || call.my) bad.push(`无教学班/无记录时不应筛选：owner=${JSON.stringify(call.owner)} my=${JSON.stringify(call.my)}`)
+      if ((noClass.root.$el.textContent || '').indexOf('尚未关联班级') === -1) {
+        bad.push('无教学班学生看不到引导提示')
+      }
+
+      // ⑧ 题库页永远不套默认筛选
+      await student.push('/question-bank')
+      await settle()
+      call = lastCall(sCalls)
+      if (call.owner || call.my) bad.push(`题库页不应有 owner/my，实际 owner=${JSON.stringify(call.owner)} my=${JSON.stringify(call.my)}`)
+
+      cleanup()
+      return {
+        name: '比赛列表：「我的实验」默认视图',
+        ok: bad.length === 0,
+        detail: bad.length ? '❌ ' + bad.join('；')
+          : '老师默认看自己 ✅ / 一键全部 ✅ / ?owner 优先 ✅ / ?keyword 不叠加 ✅' +
+            ' / 学生按教学班 my=1 ✅ / 班级名与切换 ✅ / 无班回退老师+引导 ✅ / 题库页不过滤 ✅'
+      }
+    } catch (e) {
+      cleanup()
+      return {name: '比赛列表：「我的实验」默认视图', ok: false, detail: '用例本身异常：' + e.message}
     }
   })()
 }
@@ -1291,6 +1497,155 @@ function checkCoachReportCard () {
   }, 50))
 }
 
+// 考试看板（2026-12-09 升级）：IP 列 / 同 IP / 名单外 / 筛选 / 导出。
+// jsdom 不做排版，el-table 只做插槽透传 ⇒ 这里验数据映射、异常面板文字和请求参数。
+function checkExamDashboard () {
+  const calls = []
+  const downloads = []
+  const rows = [
+    {
+      username: '22920262203643', real_name: '王子含', status: 'submitted',
+      first_ip: '36.249.176.18', last_ip: '36.249.176.18', ip_list: ['36.249.176.18'],
+      distinct_ip_count: 1, ip_changed: false,
+      shared_ip_with: [{username: '22920262203774', real_name: '朱皓宇',
+                        ip: '36.249.176.18', submission_count: 7}],
+      enter_count: 3, submission_count: 9, accepted_count: 5, total_score: 100,
+      finish_time: '2026-12-09T09:13:11Z', elapsed_seconds: 792,
+      first_submit_time: '2026-12-09T09:00:00Z', last_submit_time: '2026-12-09T09:40:00Z',
+      last_activity: '2026-12-09T09:40:00Z'
+    },
+    {
+      username: '22920262203401', real_name: '陈俊祥', status: 'entered',
+      first_ip: '10.0.0.1', last_ip: '10.0.0.2', ip_list: ['10.0.0.1', '10.0.0.2'],
+      distinct_ip_count: 2, ip_changed: true, shared_ip_with: [],
+      enter_count: 2, submission_count: 0, accepted_count: 0, total_score: 0,
+      finish_time: null, elapsed_seconds: null,
+      first_submit_time: null, last_submit_time: null,
+      last_activity: '2026-12-09T09:45:00Z'
+    }
+  ]
+  const payload = {
+    contest: {id: 528, title: '期末机考模拟1'}, exam_global: false, roster_configured: true,
+    roster_count: 3,
+    summary: {total: 3, entered: 2, not_entered: 1, submitted: 1, unsubmitted: 2,
+              ac_users: 1, avg_score: 33.33, ip_changed: 1, shared_ip_pairs: 1,
+              outsider_submissions: 5},
+    anomalies: {
+      ip_changed: [{username: '22920262203401', real_name: '陈俊祥',
+                    ip_list: ['10.0.0.1', '10.0.0.2']}],
+      shared_ips: [{ip: '36.249.176.18', users: [
+        {username: '22920262203643', real_name: '王子含', submission_count: 9},
+        {username: '22920262203774', real_name: '朱皓宇', submission_count: 7}]}],
+      outsiders: [{username: '22920262203469', real_name: '黄惠怡', submission_count: 3}]
+    },
+    rows: rows, total: 3, page: 1, limit: 50
+  }
+  const api = {
+    getExamDashboard: (id, params) => {
+      calls.push({id, params: Object.assign({}, params)})
+      return Promise.resolve({data: {data: JSON.parse(JSON.stringify(payload))}})
+    }
+  }
+  const utils = {downloadFile: url => downloads.push(url)}
+  const time = {utcToLocal: v => v}
+
+  ;['ElInput', 'ElButton', 'ElSwitch', 'ElSelect', 'ElOption', 'ElTable',
+    'ElTableColumn', 'ElTag', 'ElPagination', 'ElAlert', 'ElTooltip'].forEach(name => {
+    Vue.component(name, {render (h) { return h('div', {staticClass: name}, this.$slots.default) }})
+  })
+  Vue.directive('loading', {})
+
+  const VueRouter = require('vue-router')
+  let root = null
+  let vm = null
+  const cleanup = () => {
+    if (root) {
+      if (root.$el && root.$el.parentNode) root.$el.parentNode.removeChild(root.$el)
+      root.$destroy()
+      root = null
+    }
+  }
+
+  return new Promise(resolve => {
+    const bad = []
+    try {
+      const ExamDashboard = buildSFC('src/pages/admin/views/contest/ExamDashboard.vue',
+        {api, utils, time})
+      // 此时 VueRouter 已由前面的用例装上；$route 是 getter，只能走真实 router。
+      const router = new VueRouter({
+        mode: 'abstract',
+        routes: [{path: '/admin/exam/:contestId', name: 'exam-dashboard', component: ExamDashboard}]
+      })
+      router.push('/admin/exam/528')
+      root = new Vue({router, render: h => h('router-view')})
+      root.$mount()
+      document.body.appendChild(root.$el)
+      const walk = list => list.forEach(c => {
+        if (c.$options.name === 'ExamDashboard') vm = c
+        else walk(c.$children)
+      })
+      walk(root.$children)
+    } catch (e) {
+      cleanup()
+      resolve({name: '考试看板：IP/同 IP/筛选/导出', ok: false,
+               detail: '❌ 挂载异常：' + e.message})
+      return
+    }
+    setTimeout(() => {
+      try {
+        const first = calls[0] || {}
+        if (first.id !== '528') bad.push(`contest_id=${first.id}`)
+        if (!first.params || first.params.page !== 1 || first.params.limit !== 50) {
+          bad.push(`首请求分页参数不对：${JSON.stringify(first.params)}`)
+        }
+        if (first.params && first.params.sort !== 'score') bad.push('默认排序不是 score')
+
+        const text = root.$el.textContent || ''
+        if (text.indexOf('IP 变化') === -1) bad.push('没有「IP 变化」统计卡')
+        if (text.indexOf('同 IP 对') === -1) bad.push('没有「同 IP 对」统计卡')
+        if (text.indexOf('名单外提交') === -1) bad.push('没有「名单外提交」提示')
+        if (text.indexOf('黄惠怡') === -1) bad.push('名单外姓名没渲染')
+        if (text.indexOf('36.249.176.18') === -1) bad.push('同 IP 地址没渲染')
+        if (text.indexOf('朱皓宇') === -1) bad.push('同 IP 考生没渲染')
+
+        const changed = rows[1]
+        if (!vm.ipChanged(changed)) bad.push('IP 变化没有识别')
+        if (vm.ipChanged(rows[0])) bad.push('单 IP 被误判为变化')
+        if (vm.ipTitle(changed).indexOf('10.0.0.2') === -1) bad.push('IP 提示缺数据')
+        if (vm.statusText('entered') !== '已进入未提交') bad.push('状态文案不对')
+        if (vm.fmtElapsed(792) !== '13.2 分钟') bad.push(`用时格式化不对：${vm.fmtElapsed(792)}`)
+        if (vm.fmtElapsed(null) !== '—') bad.push('无完成时间没有显示 —')
+
+        vm.filterBy('36.249.176.18')
+        vm.exportXlsx()
+        const last = calls[calls.length - 1] || {}
+        if (!last.params || last.params.keyword !== '36.249.176.18') {
+          bad.push(`点异常标签后没按 IP 搜索：${JSON.stringify(last.params)}`)
+        }
+        const url = downloads[0] || ''
+        if (url.indexOf('/admin/exam_dashboard?') !== 0 ||
+            url.indexOf('download=1') === -1 ||
+            url.indexOf('contest_id=528') === -1 ||
+            url.indexOf('keyword=36.249.176.18') === -1) {
+          bad.push('导出 URL 不对：' + url)
+        }
+
+        cleanup()
+        resolve({
+          name: '考试看板：IP/同 IP/筛选/导出',
+          ok: bad.length === 0,
+          detail: bad.length ? '❌ ' + bad.join('；')
+            : 'IP 变化/同 IP/名单外渲染 ✅ / 点标签按 IP 搜索 ✅ / 导出参数 ✅'
+        })
+      } catch (e) {
+        cleanup()
+        resolve({name: '考试看板：IP/同 IP/筛选/导出', ok: false,
+                 detail: '用例本身异常：' + e.message})
+      }
+    }, 40)
+  })
+}
+
 // ── 跑 ───────────────────────────────────────────────────────────
 // ⚠️ checkCoachReportCard 必须在第一个 Vue.use(VueRouter) 之前跑：
 //    vue-router 会把 $route 换成依赖 _routerRoot 的 getter，无 router 的组件会炸。
@@ -1299,7 +1654,10 @@ const cases = [checkAnnouncements, checkPaletteSwitch, checkRankFrozenColumns, c
                checkContestListNav, checkContestListNavBehavior, checkContestTypeIcons,
                checkContestCountdown,
                checkThemeSwitch, checkDraftGuard, checkThemeSafeSwap, checkMonacoLazy,
-               checkUnreadPollInterval, checkTeacherFilterDropdown, checkAdminContestList,
+               checkUnreadPollInterval, checkTeacherFilterDropdown, checkMyContestDefault,
+               // ⚠️ checkExamDashboard 必须在 checkAdminContestList（内部 Vue.use(VueRouter)）之前：
+               //    路由装上后 $route 变成依赖 _routerRoot 的 getter，无 router 的组件会炸。
+               checkExamDashboard, checkAdminContestList,
                checkFooterVisitCount]
 
 ;(async () => {

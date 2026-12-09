@@ -45,12 +45,34 @@
               </Dropdown-menu>
             </Dropdown>
           </li>
+          <!-- 老师默认「只看我的实验」；学生有教学班时也默认只看本班。一键切到全部。 -->
+          <li v-if="!isQuestionBank && isTeacherAccount()">
+            <Button v-if="isMine" type="text" size="small" @click="onShowAll">全部实验</Button>
+            <Button v-else type="text" size="small" @click="onShowMine">只看我的实验</Button>
+          </li>
+          <li v-else-if="!isQuestionBank && hasMyClasses">
+            <Button v-if="isMyClassesFilter" type="text" size="small" @click="onShowAll">全部实验</Button>
+            <Button v-else type="text" size="small" @click="onShowMyClasses">只看我的实验</Button>
+          </li>
           <li>
             <Input id="keyword" @on-enter="onFilterChange" @on-click="onFilterChange" v-model="query.keyword"
                    icon="ios-search-strong" :placeholder="$t('m.Keyword')" />
           </li>
         </ul>
       </div>
+      <!-- 已关联教学班的学生：告诉他是哪个班；默认只看本班。 -->
+      <Alert
+        v-if="!isQuestionBank && !isTeacherAccount() && hasMyClasses"
+        type="success"
+        show-icon
+        :closable="false"
+        class="my-teacher-hint">
+        已关联班级：{{ myClassNames }}。默认只显示本班实验；可点「全部实验」查看所有实验。
+      </Alert>
+      <!-- 还没有教学班名单的学生：无法自动过滤，给出选择老师的临时办法。 -->
+      <Alert v-if="showMyTeacherHint" type="info" show-icon :closable="false" class="my-teacher-hint">
+        尚未关联班级：请联系任课老师导入名单；也可以先在上方「任课老师」中选择老师临时筛选（选择会记住）。
+      </Alert>
       <Table id="contest-table" :columns="columns" :data="contests" stripe
              @on-sort-change="handleSortChange"
              :no-data-text="$t('m.No_contest')"></Table>
@@ -146,7 +168,12 @@
           category: '',
           // 表头排序，形如 'start_time' / '-end_time'（空 = 后端默认序 -start_time）。
           // 放在 query 里是为了跟着其它筛选条件一起进 URL：刷新/后退/分享链接都不丢。
-          ordering: ''
+          ordering: '',
+          // 用户显式点了「全部」：不再套用"我的实验"默认筛选。
+          // 只存在 URL 里（?all=1），保证刷新/返回后仍是用户选的那一档。
+          all: '',
+          // 教学班过滤（服务端 my=1）：学生有教学班时默认开启。
+          my: ''
         },
         limit: limit,
         total: 0,
@@ -160,6 +187,11 @@
         // 上面这份名单是**按哪个分类**拉的（experiment / question_bank）。
         // 见 getTeachers() 的注释：/contest 与 /question-bank 共用实例，必须按分类重拉。
         teachersCategory: null,
+        // 当前用户的教学班（/api/contest_my_info）：null = 还没取到。
+        myInfo: null,
+        myInfoPromise: null,
+        // 默认视图是否已经按登录态算过一次（见 watch user：资料是异步加载的）。
+        profileApplied: false,
         CONTEST_STATUS_REVERSE: CONTEST_STATUS_REVERSE,
 //      for password modal use
         cur_contest_id: ''
@@ -172,7 +204,14 @@
       //    （2026-10-02 老师报的「从题目页 / 排名页切到实验就卡顿」就是它：日志里那个请求带的
       //      referer 还是**上一个页面**的地址，正好证明点击那一刻地址栏都还没变。）
       //    改成 mounted 取数 + $Loading：点击立刻跳转，表格随后填上。
-      this.init()
+      //    先取教学班信息，再 init —— 学生的「只看我的」默认值要用它来决定。
+      //    ⚠️ 用户资料（store.profile）是 NavBar 异步拉的，直开 /contest 时
+      //    ContestList 往往先挂载 ⇒ 此刻 isAuthenticated 还是 false，会先按"全部"取一次。
+      //    下面 profileApplied + watch(user) 负责资料到货后补一次正确的默认筛选。
+      this.profileApplied = Boolean(this.isAuthenticated)
+      this.loadMyInfo().then(() => {
+        if (!this._isDestroyed) this.init()
+      })
       // 倒计时：整个列表**只用一个**定时器（不是每行一个），详见 scheduleTick。
       this.startTicker()
     },
@@ -194,6 +233,13 @@
           if (this._isDestroyed || this._isBeingDestroyed) return
           this.init(to)
         })
+      },
+      // 用户资料异步到货：如果挂载时还不知道自己是谁（老师/学生），
+      // 补一次「我的实验」默认筛选。用户已经手动筛选/切"全部"时不动。
+      user (u) {
+        if (!u || !u.id || this.profileApplied) return
+        this.profileApplied = true
+        this.reapplyDefaultAfterProfile()
       }
     },
     methods: {
@@ -207,9 +253,92 @@
         this.query.keyword = q.keyword || ''
         this.query.owner = q.owner || ''
         this.query.ordering = q.ordering || ''
+        this.query.all = q.all || ''
+        this.query.my = q.my || ''
         this.query.category = (route.meta || {}).category || ''
         this.page = parseInt(q.page) || 1
         this.limit = parsePageSize(q.limit)
+        // 「我的实验」默认视图：实验页 + 已登录 + 用户没有显式给 owner/my/all/keyword。
+        //   - 老师/管理员 → 默认 owner=自己；
+        //   - 有教学班的学生 → 默认 my=1（服务端按教学班过滤）；
+        //   - 没有教学班的学生 → 本机记住的老师（首次为空，页面给出引导）。
+        // keyword 是显式搜索（老链接 /contest?keyword=曾鸣 就靠它），不再叠加默认值。
+        const fallback = this.myDefault(this.query)
+        if (fallback && fallback.value) this.query[fallback.type] = fallback.value
+      },
+      // 资料到货后补默认筛选：重新取教学班信息并重新 init。
+      // 只在实验页、且用户没有显式筛选时执行，避免把用户的选择覆盖掉。
+      reapplyDefaultAfterProfile () {
+        if (this.query.category !== 'experiment') return
+        if (this.query.owner || this.query.my || this.query.all || this.query.keyword) return
+        this.myInfoPromise = null
+        this.loadMyInfo().then(() => {
+          if (!this._isDestroyed) this.init()
+        })
+      },
+      // 取一次当前用户的教学班（缓存；接口失败按"没有教学班"处理，不影响列表）。
+      loadMyInfo () {
+        if (this.myInfoPromise) return this.myInfoPromise
+        if (!this.isAuthenticated) {
+          this.myInfo = {classes: []}
+          this.myInfoPromise = Promise.resolve(this.myInfo)
+          return this.myInfoPromise
+        }
+        this.myInfoPromise = api.getContestMyInfo().then((res) => {
+          this.myInfo = res.data.data || {classes: []}
+        }, () => {
+          this.myInfo = {classes: []}
+        })
+        return this.myInfoPromise
+      },
+      // 是否老师/管理员账号（决定默认视图与「全部实验」开关）。
+      isTeacherAccount () {
+        if (this.isAdminRole) return true
+        const type = this.user && this.user.admin_type
+        return type === 'Admin' || type === 'Super Admin'
+      },
+      storedTeacher () {
+        try {
+          return window.localStorage.getItem('xmuoj_my_teacher') || ''
+        } catch (e) {
+          return ''
+        }
+      },
+      // 返回 {type:'owner'|'my', value}；null = 不套默认。
+      myDefault (q) {
+        if (q.category !== 'experiment' || !this.isAuthenticated) return null
+        if (q.owner || q.my || q.all || q.keyword) return null
+        if (this.isTeacherAccount()) {
+          return {type: 'owner', value: (this.user && this.user.username) || ''}
+        }
+        if (this.hasMyClasses) return {type: 'my', value: '1'}
+        const stored = this.storedTeacher()
+        return stored ? {type: 'owner', value: stored} : null
+      },
+      // 老师一键切回「只看我的」。
+      onShowMine () {
+        if (!this.user) return
+        this.query.owner = this.user.username
+        this.query.my = ''
+        this.query.all = ''
+        this.page = 1
+        this.changeRoute()
+      },
+      // 学生一键切回「只看我的」（服务端按教学班过滤）。
+      onShowMyClasses () {
+        this.query.owner = ''
+        this.query.my = '1'
+        this.query.all = ''
+        this.page = 1
+        this.changeRoute()
+      },
+      // 「全部实验」：写 all=1 进 URL，刷新/返回都不会被默认筛选抢回去。
+      onShowAll () {
+        this.query.owner = ''
+        this.query.my = ''
+        this.query.all = '1'
+        this.page = 1
+        this.changeRoute()
       },
       init (route) {
         this.syncQuery(route)
@@ -366,6 +495,18 @@
       },
       onTeacherChange (username) {
         this.query.owner = username
+        // 手动选了老师 → 退出「我的教学班」模式。
+        this.query.my = ''
+        // 选了具体老师 → 不是「全部」；选「全部」→ 记住这个显式选择。
+        this.query.all = username ? '' : '1'
+        // 学生选的老师记在本机：下次进实验页自动只看这位老师。
+        // （老师/管理员不记，避免把"临时看别的老师"变成永久默认。）
+        if (!this.isQuestionBank && !this.isTeacherAccount()) {
+          try {
+            if (username) window.localStorage.setItem('xmuoj_my_teacher', username)
+            else window.localStorage.removeItem('xmuoj_my_teacher')
+          } catch (e) {}
+        }
         this.page = 1
         this.changeRoute()
       },
@@ -405,10 +546,38 @@
       }
     },
     computed: {
-      ...mapGetters(['isAuthenticated', 'user']),
+      ...mapGetters(['isAuthenticated', 'user', 'isAdminRole']),
 
       isQuestionBank () {
         return this.query.category === 'question_bank'
+      },
+
+      // 当前筛选是不是"我自己"（老师默认视图 / 点「只看我的实验」后）。
+      isMine () {
+        return Boolean(this.user && this.user.username && this.query.owner === this.user.username)
+      },
+
+      // 学生有没有教学班（有 → 默认 my=1，显示班级名）。
+      hasMyClasses () {
+        return Boolean(this.myInfo && this.myInfo.classes && this.myInfo.classes.length)
+      },
+
+      myClassNames () {
+        if (!this.hasMyClasses) return ''
+        return this.myInfo.classes.map(
+          c => c.name + '（' + ((c.teacher && c.teacher.real_name) || '') + '）'
+        ).join('、')
+      },
+
+      isMyClassesFilter () {
+        return this.query.my === '1'
+      },
+
+      // 学生没有教学班、也还没选老师时的引导条。
+      showMyTeacherHint () {
+        return !this.isQuestionBank && this.isAuthenticated && !this.isTeacherAccount() &&
+          !this.hasMyClasses && !this.query.owner && !this.query.my && !this.query.all &&
+          this.query.category === 'experiment'
       },
 
       // 下拉触发器上显示的当前老师名。
@@ -558,6 +727,9 @@
     #keyword {
       width: 80%;
       margin-right: 30px;
+    }
+    .my-teacher-hint {
+      margin: 4px 0 12px;
     }
     // 老师反馈「字体太小、不明显」：iView 表格默认是 @font-size-small(12px)，
     // 而且原来还带 size="small" 把行压得更小 —— 这里显式提高字号与行高。
