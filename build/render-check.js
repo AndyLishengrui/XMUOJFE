@@ -771,12 +771,14 @@ function checkUnreadPollInterval () {
   } else if (parseInt(m[1], 10) < 120000) {
     bad.push(`轮询间隔只有 ${m[1]}ms（要求 ≥120000ms，即 2 分钟）`)
   }
-  const line = src.split('\n').find(l => l.indexOf('setInterval') >= 0 && l.indexOf('fetchUnreadCount') >= 0) || ''
-  if (!line) {
+  // 2026-12-08 考试模式把 setInterval 写成多行回调，不能再按「同一行含两者」去找
+  const si = src.indexOf('setInterval')
+  const block = si >= 0 ? src.slice(si, si + 500) : ''
+  if (!block || block.indexOf('fetchUnreadCount') < 0) {
     bad.push('找不到 unread_count 的 setInterval')
   } else {
-    if (line.indexOf('UNREAD_POLL_INTERVAL_MS') < 0) bad.push('setInterval 没走常量：' + line.trim())
-    if (/\b\d{4,}\b/.test(line)) bad.push('setInterval 里还写死了数字：' + line.trim())
+    if (block.indexOf('UNREAD_POLL_INTERVAL_MS') < 0) bad.push('setInterval 没走常量')
+    if (/\b\d{4,}\b/.test(block)) bad.push('setInterval 里还写死了数字')
   }
   return {
     name: '未读消息轮询：间隔 ≥2 分钟且走常量',
@@ -1177,7 +1179,9 @@ async function checkFooterVisitCount () {
       const o = {}
       ;(names || []).forEach(n => { o[n] = () => (n === 'website' ? {website_footer: ''} : null) })
       return o
-    }
+    },
+    // App.vue 自 2026-12-08 考试模式起还用了 mapGetters('isAuthenticated')
+    mapGetters: () => ({isAuthenticated: () => false})
   }
   const App = buildSFC('src/pages/oj/App.vue', {NavBar: Noop, vuex})
   const calls = []

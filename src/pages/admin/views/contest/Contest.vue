@@ -95,9 +95,28 @@
               <ExamRoster v-model="contest.exam_users" />
               <div style="font-size:12px;color:#999;margin-top:4px">
                 只认学号/用户名（不是姓名）。支持搜索添加、CSV/Excel 粘贴批量导入、逐条移除；
-                保存比赛时后端会校验账号是否存在。名单为空 = 考试期间锁定全部非管理员。
+                保存比赛时后端会校验账号是否存在。名单外学生不能进入本场考试；
+                <b>名单为空时本场不锁定任何人</b>，且考试必须先填名单才能发布。
               </div>
             </el-form-item>
+            <el-form-item label="全站锁定">
+              <el-switch
+                v-model="contest.exam_global"
+                :disabled="!isSuperAdmin"
+                active-color="#ff4949"
+                inactive-color="#13ce66">
+              </el-switch>
+              <span style="font-size:12px;color:#999;margin-left:8px">
+                仅超级管理员可开。开启后考试期间锁定<b>所有</b>非管理员（含其他课程），请慎用。
+              </span>
+            </el-form-item>
+            <el-alert
+              v-if="examPublishBlocked"
+              type="warning"
+              :closable="false"
+              show-icon
+              title="保存会被拒绝：考试名单为空。请填写名单，或由超级管理员开启「全站锁定」后再把比赛设为可见。">
+            </el-alert>
           </el-col>
           <el-col :span="24">
             <el-form-item :label="$t('m.Allowed_IP_Ranges')">
@@ -147,12 +166,23 @@
           visible: true,
           is_exam: false,
           exam_users: [],
+          exam_global: false,
           show_problem_links: false,
           is_question_bank: false,
           allowed_ip_ranges: [{
             value: ''
           }]
         }
+      }
+    },
+    computed: {
+      isSuperAdmin () {
+        return this.$store.getters.isSuperAdmin
+      },
+      examPublishBlocked () {
+        const c = this.contest
+        return !!(c.is_exam && c.visible && !c.exam_global &&
+          (!c.exam_users || c.exam_users.length === 0))
       }
     },
     methods: {
@@ -199,6 +229,8 @@
           data.show_problem_links = !!data.show_problem_links
           // 同上：缺省按「实验」处理
           data.is_question_bank = !!data.is_question_bank
+          // 老后端缺省字段：按「非全站锁定」处理
+          data.exam_global = !!data.exam_global
           this.contest = data
         }).catch(() => {
         })

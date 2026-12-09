@@ -23,11 +23,18 @@
       </div>
 
       <el-alert
-        v-if="!data.roster_configured"
+        v-if="data.exam_global"
+        type="error"
+        :closable="false"
+        show-icon
+        title="本场考试已开启「全站锁定」：考试期间将锁定所有非管理员（含其他课程）。">
+      </el-alert>
+      <el-alert
+        v-else-if="!data.roster_configured"
         type="warning"
         :closable="false"
         show-icon
-        title="本场考试还没有配置考试名单：目前是“全站非管理员”模式。请先在编辑页填写考试名单。">
+        title="本场考试还没有配置考试名单：不会锁定任何学生，也无法发布为可见考试。请先在编辑页填写名单。">
       </el-alert>
 
       <div class="stat-row">
@@ -95,6 +102,7 @@
         timer: null,
         data: {
           contest: {},
+          exam_global: false,
           roster_configured: true,
           summary: {total: 0, entered: 0, submitted: 0, ac_users: 0, avg_score: 0},
           rows: [],
