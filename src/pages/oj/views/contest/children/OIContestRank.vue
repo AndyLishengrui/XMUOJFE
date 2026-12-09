@@ -118,6 +118,22 @@
                 }
               }, params.row.total_score)
             }
+          },
+          {
+            // 2026-12-09：OI 同分按完成时间排序，这里展示「用时」，悬停显示完成时刻
+            title: this.$i18n.t('m.Elapsed_Time'),
+            align: 'center',
+            width: 110,
+            fixed: 'left',
+            className: 'rank-col-compact',
+            render: (h, params) => {
+              const seconds = params.row.elapsed_seconds
+              const finished = params.row.finish_time
+                ? this.fmtFinishTime(params.row.finish_time)
+                : ''
+              return h('span', {attrs: {title: finished}},
+                seconds == null ? '—' : this.fmtElapsed(seconds))
+            }
           }
         ],
         dataRank: [],
@@ -199,6 +215,20 @@
       ...mapActions(['getContestProblems']),
       getProblemColumnWidth (problemCount) {
         return problemCount > 15 ? 72 : 90
+      },
+      fmtElapsed (seconds) {
+        seconds = Math.max(0, Math.round(seconds))
+        const h = Math.floor(seconds / 3600)
+        const m = Math.floor((seconds % 3600) / 60)
+        const s = seconds % 60
+        const pad = n => (n < 10 ? '0' + n : '' + n)
+        return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`
+      },
+      fmtFinishTime (iso) {
+        const d = new Date(iso)
+        if (isNaN(d.getTime())) return ''
+        const pad = n => (n < 10 ? '0' + n : '' + n)
+        return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
       },
       applyToChart (rankData) {
         let [usernames, scores] = [[], []]

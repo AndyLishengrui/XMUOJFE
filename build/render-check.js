@@ -234,7 +234,7 @@ function checkPaletteSwitch () {
 //   冻结区也跟着错位。这种"漏加一个属性"肉眼很难发现，只能靠机器数。
 function checkRankFrozenColumns () {
   const spec = [
-    ['src/pages/oj/views/contest/children/OIContestRank.vue', 3, '序号/用户名/总分'],
+    ['src/pages/oj/views/contest/children/OIContestRank.vue', 4, '序号/用户名/总分/用时'],
     ['src/pages/oj/views/contest/children/ACMContestRank.vue', 4, '序号/用户名/AC数/用时']
   ]
   const parts = []

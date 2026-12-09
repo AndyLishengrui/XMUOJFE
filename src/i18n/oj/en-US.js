@@ -219,6 +219,7 @@ export const m = {
   OI_Ranklist: 'OI Ranklist',
   // OIContestRank.vue
   Total_Score: 'Total Score',
+  Elapsed_Time: 'Elapsed',
   // ProblemList.vue
   Keyword: 'Keyword',
   Problem_List: 'Problem List',

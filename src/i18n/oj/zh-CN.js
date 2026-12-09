@@ -225,6 +225,7 @@ export const m = {
   OI_Ranklist: 'OI 排名',
   // OIContestRank.vue
   Total_Score: '总分',
+  Elapsed_Time: '用时',
   // ProblemList.vue
   Keyword: '关键字',
   Problem_List: '问题列表',
