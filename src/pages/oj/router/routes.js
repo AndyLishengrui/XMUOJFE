@@ -58,7 +58,7 @@ export default [
   {
     name: 'problem-details',
     path: '/problem/:problemID',
-    meta: {title: 'm.Problems'},
+    meta: {title: 'm.Problems', requiresAuth: true},
     component: Problem
   },
   {

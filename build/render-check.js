@@ -1450,8 +1450,14 @@ function checkCoachReportCard () {
   let current = v2
   const calls = []
   const axios = {
-    get: (url) => { calls.push(url); return Promise.resolve({data: current}) },
-    post: () => Promise.resolve({data: {}})
+    get: (url, config) => {
+      calls.push({url: url, params: config && config.params})
+      return Promise.resolve({data: {error: null, data: current}})
+    },
+    post: (url, data) => {
+      calls.push({url: url, data: data})
+      return Promise.resolve({data: {error: null, data: null}})
+    }
   }
   const Submission = buildSFC('src/pages/oj/views/submission/SubmissionDetails.vue', {
     api: {
@@ -1484,13 +1490,16 @@ function checkCoachReportCard () {
       const okOld = text2.indexOf('📋 代码分析') !== -1 &&
         text2.indexOf('旧报告正文') !== -1 &&
         text2.indexOf('📍 错误位置') === -1
-      const okRE = calls.length > 0 && calls[0].indexOf('/coach/reports/u/P') === 0
+      const first = calls[0] || {}
+      const okRE = first.url === '/api/coach_report' &&
+        first.params && first.params.problem_id === 'P' &&
+        calls.some(c => c.url === '/api/coach_report/viewed')
       Vue.config.errorHandler = prevHandler
       vm.$destroy()
       resolve({
         name: name,
         ok: okV2 && okOld && okRE && errors.length === 0,
-        detail: `v2=${okV2} / 旧报告回退=${okOld} / RE 拉取=${okRE} (${calls[0] || '无'})` +
+        detail: `v2=${okV2} / 旧报告回退=${okOld} / RE 拉取=${okRE} (${JSON.stringify(first) || '无'})` +
           (errors.length ? ' / 异常：' + errors.join(' | ') : '')
       })
     })

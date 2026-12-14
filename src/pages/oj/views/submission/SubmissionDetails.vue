@@ -228,21 +228,23 @@
           // WA (-1)、Partial Accepted (8) 或 Runtime Error (4) 时获取助教分析，非阻塞
           if ((data.result === -1 || data.result === 8 || data.result === 4) &&
             data.problem && !data.contest_is_exam) {
-            this.fetchCoachReport(data.username, data.problem)
+            this.fetchCoachReport(data.problem)
           }
         }, () => {
           this.loading = false
         })
       },
-      fetchCoachReport (username, problemId) {
-        axios.get('/coach/reports/' + username + '/' + problemId, {baseURL: '', timeout: 5000})
+      fetchCoachReport (problemId) {
+        axios.get('/api/coach_report', {params: {problem_id: problemId}, timeout: 5000})
           .then(res => {
-            console.log('Coach report loaded:', res.data)
-            if (res.data && res.data.code_analysis) {
-              this.coachReport = res.data
+            const body = res.data || {}
+            const report = body.data !== undefined ? body.data : body
+            console.log('Coach report loaded:', report)
+            if (report && report.code_analysis) {
+              this.coachReport = report
               console.log('Coach report set to component data')
               // Mark as viewed (non-blocking, fire-and-forget)
-              axios.post('/coach/reports/' + username + '/' + problemId + '/viewed', {}, {baseURL: '', timeout: 3000})
+              axios.post('/api/coach_report/viewed', {problem_id: problemId}, {timeout: 3000})
                 .then(() => console.log('Coach report view tracked'))
                 .catch(() => {})
             }
@@ -281,15 +283,14 @@
       submitCoachFeedback (type) {
         if (this.fbSubmitted) return
         this.fbLoading = true
-        const username = this.submission.username
         const problemId = this.submission.problem
-        axios.post('/coach/reports/' + username + '/' + problemId + '/feedback',
-          { feedback: type },
-          { baseURL: '', timeout: 5000, headers: { 'Content-Type': 'application/json' } }
+        axios.post('/api/coach_report/feedback',
+          { problem_id: problemId, feedback: type },
+          { timeout: 5000, headers: { 'Content-Type': 'application/json' } }
         )
           .then(res => {
             this.fbLoading = false
-            if (res.data && res.data.ok) {
+            if (res.data && res.data.error === null) {
               this.fbSubmitted = true
               this.fbMsg = type === 'like' ? '✓ 感谢反馈！' : '✓ 感谢反馈，我们会改进！'
             }
