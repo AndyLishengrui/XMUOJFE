@@ -47,6 +47,9 @@
           <Icon type="information-circled"></Icon>
           {{$t('m.About')}}
         </template>
+        <Menu-item name="/PixelTyper">
+          像素打字训练营
+        </Menu-item>
         <Menu-item name="/vscode">
           下载 VS Code 插件
         </Menu-item>
@@ -177,6 +180,8 @@
       handleRoute (route) {
         if (route === '/messages') {
           window.location.href = '/messages'
+        } else if (route === '/PixelTyper') {
+          window.location.href = '/PixelTyper/'
         } else if (route && route.indexOf('admin') < 0) {
           this.$router.push(route)
         } else {
