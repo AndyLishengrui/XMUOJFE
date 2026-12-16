@@ -1655,13 +1655,141 @@ function checkExamDashboard () {
   })
 }
 
+// 2026-12-16：比赛列表「考试特化展示」（后端 exam_for_me 字段）：
+//   ✅ 置顶行标题前是红色「考试」徽标（不是奖杯）+ 标题 is-exam
+//   ✅ rowClassName 给置顶行 my-exam-row（整行高亮）
+//   ✅ 顶部横幅「你有一场考试」+ 进入考试按钮
+//   ✅ 普通行不受影响（仍是奖杯、无行高亮）
+function checkExamPin () {
+  if (!Vue.options.components.Icon) {
+    Vue.component('Icon', {props: ['type'], render (h) { return h('i', {class: 'ivu-icon ivu-icon-' + this.type}) }})
+  }
+  ;['Table', 'Alert', 'Button'].forEach(name => {
+    if (!Vue.options.components[name]) {
+      Vue.component(name, {render (h) { return h('div', {staticClass: name}, this.$slots.default) }})
+    }
+  })
+  const examRow = {
+    id: 551, title: '2026年Python期末考试', is_exam: true, is_question_bank: false,
+    contest_type: 1, rule_type: 'OI', status: 1, exam_for_me: true,
+    start_time: '2026-12-23T09:00:00Z', end_time: '2026-12-23T10:00:00Z',
+    created_by: {username: 'andy', real_name: '李胜睿'}
+  }
+  const normalRow = {
+    id: 500, title: '普通实验', is_exam: false, is_question_bank: false,
+    contest_type: 1, rule_type: 'OI', status: 0, exam_for_me: false,
+    start_time: '2026-12-20T09:00:00Z', end_time: '2026-12-20T10:00:00Z',
+    created_by: {username: 'andy', real_name: '李胜睿'}
+  }
+  const api = {
+    getContestList: () => Promise.resolve({data: {data: {results: [examRow, normalRow], total: 2}}}),
+    getContestTeachers: () => Promise.resolve({data: {data: []}}),
+    getContestMyInfo: () => Promise.resolve({data: {data: {classes: []}}})
+  }
+  const vuex = {
+    mapGetters: names => {
+      const o = {}
+      ;(names || []).forEach(n => { o[n] = () => (n === 'user' ? {id: 9, username: 'stu'} : false) })
+      return o
+    }
+  }
+  const Noop = {render (h) { return h('div') }}
+  const prevLoading = Vue.prototype.$Loading
+  Vue.prototype.$Loading = {start () {}, finish () {}, error () {}}
+  const VueRouter = require('vue-router')
+  Vue.use(VueRouter)
+  const ContestList = buildSFC('src/pages/oj/views/contest/ContestList.vue',
+    {api, Pagination: Noop, vuex, Noop, utils: {filterEmptyValue: o => o}, time: {utcToLocal: () => ''}})
+  const router = new VueRouter({
+    mode: 'abstract',
+    routes: [
+      {name: 'contest-list', path: '/contest', component: ContestList, meta: {category: 'experiment'}},
+      {name: 'question-bank-list', path: '/question-bank', component: ContestList, meta: {category: 'question_bank'}}
+    ]
+  })
+  router.push('/contest')
+  const root = new Vue({router, render: h => h('router-view')})
+  root.$mount()
+  document.body.appendChild(root.$el)
+  return new Promise(resolve => setTimeout(() => {
+    const bad = []
+    let vm = null
+    const walk = c => c.forEach(x => { if (x.$options.name === 'contest-list') vm = x; else walk(x.$children) })
+    walk(root.$children)
+    if (!vm) {
+      root.$destroy()
+      if (root.$el.parentNode) root.$el.parentNode.removeChild(root.$el)
+      Vue.prototype.$Loading = prevLoading
+      resolve({name: '比赛列表：考试置顶徽标/行高亮/横幅', ok: false, detail: '❌ 挂载不出 contest-list 实例'})
+      return
+    }
+    const exam = vm.contests.filter(c => c.id === 551)[0]
+    const normal = vm.contests.filter(c => c.id === 500)[0]
+    if (!exam || !normal) bad.push('列表数据没渲染出考试/普通两行')
+    if (!vm.myExam || vm.myExam.id !== 551) bad.push('myExam 没有取到置顶考试')
+    if (exam && vm.rowClassName(exam).indexOf('my-exam-row') === -1) bad.push('rowClassName 未给置顶行 my-exam-row')
+    if (normal && vm.rowClassName(normal) !== '') bad.push('普通行被误判成 my-exam-row')
+    const c1 = vm.examColorClass({id: 551, exam_for_me: true})
+    const c2 = vm.examColorClass({id: 552, exam_for_me: true})
+    if (!/^exam-color-\d$/.test(c1) || c1 === c2) bad.push(`不同考试应不同颜色类：${c1}/${c2}`)
+    const col = vm.columns.filter(c => c.key === 'title')[0]
+    const h = vm.$createElement
+    const clsOf = v => (v && v.data ? String(v.data.staticClass || v.data.class || '') : '')
+    const textOf = v => !v ? '' : (typeof v === 'string' ? v
+      : (typeof v.text === 'string' ? v.text : (v.children || []).map(textOf).join('')))
+    const ev = col.render(h, {row: exam})
+    const lead = ev.children[0]
+    const leadCls = clsOf(lead)
+    const leadText = textOf(lead)
+    if (leadCls.indexOf('exam-badge') === -1) bad.push('置顶行没有 exam-badge 徽标')
+    if (leadText.indexOf('考试') === -1) bad.push('徽标缺少「考试」文字')
+    const entryCls = clsOf(ev.children[1])
+    if (entryCls.indexOf('is-exam') === -1) bad.push('置顶行标题缺 is-exam 类')
+    const nv = col.render(h, {row: normal})
+    const nlead = nv.children[0]
+    const ntype = nlead && nlead.componentOptions ? nlead.componentOptions.propsData.type : null
+    if (ntype !== 'trophy') bad.push('普通行图标被改坏：' + ntype)
+    const text = vm.$el.textContent || ''
+    if (text.indexOf('你有一场考试') === -1) bad.push('缺少顶部考试横幅')
+    if (text.indexOf('进入考试') === -1) bad.push('横幅缺少「进入考试」按钮')
+    root.$destroy()
+    if (root.$el.parentNode) root.$el.parentNode.removeChild(root.$el)
+    Vue.prototype.$Loading = prevLoading
+    resolve({
+      name: '比赛列表：考试置顶徽标/行高亮/横幅',
+      ok: bad.length === 0,
+      detail: bad.length ? '❌ ' + bad.join('；')
+        : '考试徽标 ✅ / 文字 考试 ✅ / is-exam ✅ / my-exam-row ✅ / 横幅+按钮 ✅ / 普通行不受影响 ✅'
+    })
+  }, 80))
+}
+
+// 2026-12-16：做题页刷新/直链被踢回问题列表的回归守卫（静态断言 App.vue）：
+//   - 初始路由未 resolve（route.name 为空）时不得强制 replace；
+//   - 等 router.onReady 后再检查；
+//   - vue-router 3.0 replace() 不返回 Promise，不得再链 .catch()。
+function checkExamModeGuard () {
+  const src = fs.readFileSync(path.join(ROOT, 'src/pages/oj/App.vue'), 'utf8')
+  const bad = []
+  if (src.indexOf('if (!route || !route.name)') === -1) bad.push('缺少 route.name 未就绪守卫')
+  if (src.indexOf('onReady(() => this.enforceExamMode())') === -1) bad.push('缺少 router.onReady 后的复查')
+  if (/this\.\$router\.replace\([\s\S]{0,260}?\.catch\s*\(/.test(src)) bad.push('replace() 仍在链 .catch()')
+  if (src.indexOf('() => {}, () => {})') === -1) bad.push('replace() 未用回调形式')
+  return Promise.resolve({
+    name: '考试模式：路由未就绪不跳转 / onReady 复查 / replace 回调',
+    ok: bad.length === 0,
+    detail: bad.length ? '❌ ' + bad.join('；')
+      : 'route.name 守卫 ✅ / onReady 复查 ✅ / replace 回调（无 .catch）✅'
+  })
+}
+
 // ── 跑 ───────────────────────────────────────────────────────────
 // ⚠️ checkCoachReportCard 必须在第一个 Vue.use(VueRouter) 之前跑：
 //    vue-router 会把 $route 换成依赖 _routerRoot 的 getter，无 router 的组件会炸。
 const cases = [checkAnnouncements, checkPaletteSwitch, checkRankFrozenColumns, checkNavIconGlyphs,
                checkCoachReportCard,
                checkContestListNav, checkContestListNavBehavior, checkContestTypeIcons,
-               checkContestCountdown,
+               checkContestCountdown, checkExamPin, checkExamModeGuard,
                checkThemeSwitch, checkDraftGuard, checkThemeSafeSwap, checkMonacoLazy,
                checkUnreadPollInterval, checkTeacherFilterDropdown, checkMyContestDefault,
                // ⚠️ checkExamDashboard 必须在 checkAdminContestList（内部 Vue.use(VueRouter)）之前：

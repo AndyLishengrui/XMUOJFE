@@ -53,6 +53,11 @@
       this.fetchVisitCount()
       // 考试可能在使用过程中开始/结束：定期刷新 website.exam_mode
       this.examTimer = setInterval(() => this.getWebsiteConfig(), 30000)
+      // 2026-12-16：等路由首次 resolve 后再执行一次考试模式跳转检查。
+      // 直接刷新/打开题目链接时 website 可能比路由先到，见 enforceExamMode 注释。
+      if (this.$router && typeof this.$router.onReady === 'function') {
+        this.$router.onReady(() => this.enforceExamMode())
+      }
     },
     beforeDestroy () {
       if (this.examTimer) {
@@ -67,17 +72,26 @@
           return
         }
         const route = this.$route
+        // 2026-12-16 修复：初始加载时路由尚未 resolve（route.name 为空），此时不能
+        // 把它当成"不在允许列表"→ 强制 replace 到问题列表，否则刷新/直链做题页会被
+        // 踢回 /contest/<id>/problems。等路由就绪后由 mounted 里的 router.onReady
+        // 再检查一次。
+        if (!route || !route.name) {
+          return
+        }
         if (route.name === 'logout') {
           return
         }
-        const sameContest = String(route.params.contestID) === String(mode.contest_id)
+        const sameContest = String((route.params || {}).contestID) === String(mode.contest_id)
         if (EXAM_ALLOWED_ROUTES.indexOf(route.name) !== -1 && sameContest) {
           return
         }
+        // ⚠️ vue-router 3.0 的 replace() 不返回 Promise（返回 undefined），
+        // 不能链 .catch()（会抛 TypeError）；用回调形式。
         this.$router.replace({
           name: 'contest-problem-list',
           params: {contestID: String(mode.contest_id)}
-        }).catch(() => {})
+        }, () => {}, () => {})
       },
       fetchVisitCount () {
         // 由 /home/ubuntu/visit_counter/update_visits.py 定时从 nginx 日志生成

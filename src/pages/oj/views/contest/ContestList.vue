@@ -60,6 +60,17 @@
           </li>
         </ul>
       </div>
+      <!-- 2026-12-16 考试特化：名单内学生 + 管理员顶部横幅（后端 exam_for_me） -->
+      <Alert v-if="myExam" type="info" show-icon :closable="false" class="my-exam-banner">
+        <div class="my-exam-banner-text">
+          <span>
+            <Icon type="ios-megaphone"></Icon>
+            你有一场考试：<strong>{{ myExam.title }}</strong>
+            <span class="my-exam-banner-time">（{{ myExam.startText }} 至 {{ myExam.endText }}）</span>
+          </span>
+          <Button type="primary" size="small" @click="goContest(myExam)">进入考试</Button>
+        </div>
+      </Alert>
       <!-- 已关联教学班的学生：告诉他是哪个班；默认只看本班。 -->
       <Alert
         v-if="!isQuestionBank && !isTeacherAccount() && hasMyClasses"
@@ -74,6 +85,7 @@
         尚未关联班级：请联系任课老师导入名单；也可以先在上方「任课老师」中选择老师临时筛选（选择会记住）。
       </Alert>
       <Table id="contest-table" :columns="columns" :data="contests" stripe
+             :row-class-name="rowClassName"
              @on-sort-change="handleSortChange"
              :no-data-text="$t('m.No_contest')"></Table>
     </Panel>
@@ -540,6 +552,16 @@
           this.$router.push({name: 'contest-details', params: {contestID: contest.id}})
         }
       },
+      // 2026-12-16：不同考试不同颜色（按比赛 id 稳定取色，6 套色板循环）
+      examColorClass (row) {
+        if (!row || !row.exam_for_me) return ''
+        return 'exam-color-' + (Number(row.id || 0) % 6)
+      },
+      // 2026-12-16：考试置顶行整行高亮（CSS .my-exam-row + 颜色类）
+      rowClassName (row) {
+        if (!row || !row.exam_for_me) return ''
+        return 'my-exam-row ' + this.examColorClass(row)
+      },
 
       getDuration (startTime, endTime) {
         return time.duration(startTime, endTime)
@@ -550,6 +572,11 @@
 
       isQuestionBank () {
         return this.query.category === 'question_bank'
+      },
+
+      // 2026-12-16：当前列表里属于我的考试（后端置顶 + exam_for_me=true），顶部横幅用
+      myExam () {
+        return (this.contests || []).find(c => c.exam_for_me) || null
       },
 
       // 当前筛选是不是"我自己"（老师默认视图 / 点「只看我的实验」后）。
@@ -604,14 +631,24 @@
             render (h, params) {
               let row = params.row
               let type = contestType(row)
-              let children = [
+              // 2026-12-16：名单内学生 + 管理员的考试置顶行 —— 红色「考试」徽标代替奖杯
+              let lead
+              if (row.exam_for_me) {
+                lead = h('span', {class: 'exam-badge ' + self.examColorClass(row)}, [
+                  h('Icon', {props: {type: 'ios-megaphone'}}),
+                  h('span', '考试')
+                ])
+              } else {
                 // 类型图标放在标题**前面**（旧版那个奖杯的位置）
-                h('Icon', {
+                lead = h('Icon', {
                   class: 'contest-type-icon ' + type,
                   props: {type: TYPE_ICON[type]}
-                }),
+                })
+              }
+              let children = [
+                lead,
                 h('a', {
-                  class: 'entry',
+                  class: row.exam_for_me ? 'entry is-exam' : 'entry',
                   on: {
                     click: (e) => {
                       e.stopPropagation()
@@ -731,6 +768,29 @@
     .my-teacher-hint {
       margin: 4px 0 12px;
     }
+    // 2026-12-16 考试横幅（名单内学生 + 管理员）
+    .my-exam-banner {
+      margin: 4px 0 12px;
+      /deep/ .ivu-alert-message {
+        display: flex;
+        align-items: center;
+        width: 100%;
+      }
+      .my-exam-banner-text {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        font-size: 15px;
+        .ivu-icon {
+          margin-right: 4px;
+          vertical-align: middle;
+        }
+      }
+      .my-exam-banner-time {
+        opacity: .85;
+      }
+    }
     // 老师反馈「字体太小、不明显」：iView 表格默认是 @font-size-small(12px)，
     // 而且原来还带 size="small" 把行压得更小 —— 这里显式提高字号与行高。
     #contest-table {
@@ -792,11 +852,76 @@
         background: transparent;
         font-weight: 400;
       }
+      // 2026-12-16：考试置顶行整行高亮（默认品牌色兜底；exam-color-0..5 覆盖为各自颜色）
+      /deep/ .ivu-table-body tr.my-exam-row td,
+      /deep/ .ivu-table-body tr.my-exam-row:hover td {
+        background: var(--c-brand-tint);
+      }
+      /deep/ .ivu-table-body tr.my-exam-row td:first-child {
+        box-shadow: inset 4px 0 0 var(--c-brand);
+      }
+      // 2026-12-16：不同考试不同颜色（contest id % 6；半透明底浅/暗主题都自然）
+      /deep/ .ivu-table-body tr.exam-color-0 td,
+      /deep/ .ivu-table-body tr.exam-color-0:hover td { background: rgba(37, 99, 235, .12); }
+      /deep/ .ivu-table-body tr.exam-color-0 td:first-child { box-shadow: inset 4px 0 0 #2563eb; }
+      /deep/ .ivu-table-body tr.exam-color-1 td,
+      /deep/ .ivu-table-body tr.exam-color-1:hover td { background: rgba(4, 120, 87, .12); }
+      /deep/ .ivu-table-body tr.exam-color-1 td:first-child { box-shadow: inset 4px 0 0 #047857; }
+      /deep/ .ivu-table-body tr.exam-color-2 td,
+      /deep/ .ivu-table-body tr.exam-color-2:hover td { background: rgba(180, 83, 9, .12); }
+      /deep/ .ivu-table-body tr.exam-color-2 td:first-child { box-shadow: inset 4px 0 0 #b45309; }
+      /deep/ .ivu-table-body tr.exam-color-3 td,
+      /deep/ .ivu-table-body tr.exam-color-3:hover td { background: rgba(124, 58, 237, .12); }
+      /deep/ .ivu-table-body tr.exam-color-3 td:first-child { box-shadow: inset 4px 0 0 #7c3aed; }
+      /deep/ .ivu-table-body tr.exam-color-4 td,
+      /deep/ .ivu-table-body tr.exam-color-4:hover td { background: rgba(15, 118, 110, .12); }
+      /deep/ .ivu-table-body tr.exam-color-4 td:first-child { box-shadow: inset 4px 0 0 #0f766e; }
+      /deep/ .ivu-table-body tr.exam-color-5 td,
+      /deep/ .ivu-table-body tr.exam-color-5:hover td { background: rgba(190, 24, 93, .12); }
+      /deep/ .ivu-table-body tr.exam-color-5 td:first-child { box-shadow: inset 4px 0 0 #be185d; }
       /deep/ .contest-title {
         .entry {
           font-size: 16px;
           font-weight: 500;
           color: var(--c-text-2);
+          &:hover {
+            color: var(--c-brand);
+            border-bottom: 1px solid var(--c-brand);
+          }
+        }
+        // 2026-12-16：考试徽标（品牌色底白字，比金色奖杯更醒目；不只靠颜色，带「考试」文字）
+        .exam-badge {
+          display: inline-flex;
+          align-items: center;
+          margin-right: 10px;
+          padding: 2px 12px;
+          border-radius: 14px;
+          background: var(--c-brand);
+          color: #fff;
+          font-size: 14px;
+          font-weight: 700;
+          line-height: 24px;
+          letter-spacing: 1px;
+          vertical-align: middle;
+          .ivu-icon {
+            margin-left: 0;
+            margin-right: 4px;
+            font-size: 17px;
+            color: #fff;
+            vertical-align: middle;
+          }
+        }
+        // 不同考试不同颜色（与行高亮同色系；实色底 + 白字，亮/暗都清晰）
+        .exam-badge.exam-color-0 { background: #2563eb; }
+        .exam-badge.exam-color-1 { background: #047857; }
+        .exam-badge.exam-color-2 { background: #b45309; }
+        .exam-badge.exam-color-3 { background: #7c3aed; }
+        .exam-badge.exam-color-4 { background: #0f766e; }
+        .exam-badge.exam-color-5 { background: #be185d; }
+        .entry.is-exam {
+          font-size: 17px;
+          font-weight: 700;
+          color: var(--c-text-1);
           &:hover {
             color: var(--c-brand);
             border-bottom: 1px solid var(--c-brand);
