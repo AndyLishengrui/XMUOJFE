@@ -45,7 +45,7 @@
       <Submenu name="about">
         <template slot="title">
           <Icon type="information-circled"></Icon>
-          {{$t('m.About')}}
+          {{$t('m.More')}}
         </template>
         <Menu-item name="/PixelTyper">
           像素打字训练营

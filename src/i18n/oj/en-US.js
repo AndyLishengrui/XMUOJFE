@@ -179,6 +179,7 @@ export const m = {
   ACM_Rank: 'ACM Rank',
   OI_Rank: 'OI Rank',
   About: 'About',
+  More: 'More',
   Judger: 'Judger',
   FAQ: 'FAQ',
   Login: 'Login',

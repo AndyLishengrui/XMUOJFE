@@ -185,6 +185,7 @@ export const m = {
   ACM_Rank: 'ACM 排名',
   OI_Rank: 'OI 排名',
   About: '关于',
+  More: '更多',
   Judger: '评测机',
   FAQ: '常见问题',
   Login: '登录',

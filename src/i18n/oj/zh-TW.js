@@ -177,6 +177,7 @@ export const m = {
   ACM_Rank: 'ACM 排名',
   OI_Rank: 'OI 排名',
   About: '關於',
+  More: '更多',
   Judger: 'Judge 說明',
   FAQ: '常見問題',
   Login: '登入',
