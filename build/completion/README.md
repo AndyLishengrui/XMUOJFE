@@ -7,6 +7,11 @@
   sudo docker exec -i judge-server /opt/python3.11/bin/python3 - < build/completion/gen_python_completion.py \
     > src/utils/python_completion.json
   ```
+- `gen_c_completion.py`：手工维护的 C11 标准库 API + 签名表
+  → `src/utils/c_completion.json`：
+  ```bash
+  python3 build/completion/gen_c_completion.py > src/utils/c_completion.json
+  ```
 - `gen_cpp_completion.py`：手工维护的 C++ STL / C 标准库 API + 签名表
   → `src/utils/cpp_completion.json`：
   ```bash

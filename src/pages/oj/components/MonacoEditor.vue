@@ -113,6 +113,7 @@
   import {defaultEditorTheme} from '@/utils/theme'
   import {registerPythonIntellisense} from '@/utils/pythonIntellisense'
   import {registerCppIntellisense} from '@/utils/cppIntellisense'
+  import {registerCIntellisense} from '@/utils/cIntellisense'
 
   // Monaco is loaded via <script> tag in index.html (UMD build)
   // window.monaco is available globally
@@ -435,9 +436,10 @@
         }
         // Register C++ template completion provider
         registerCppTemplateCompletion()
-        // Python / C++ 标准库 API 补全 + 参数签名 + hover（不依赖算法模板开关，考试也可用）
+        // Python / C++ / C 标准库 API 补全 + 参数签名 + hover（不依赖算法模板开关，考试也可用）
         registerPythonIntellisense(monaco)
         registerCppIntellisense(monaco)
+        registerCIntellisense(monaco)
 
         // Prevent Monaco from hijacking wheel events. Monaco internally
         // attaches wheel handlers with useCapture that eat all wheel input
