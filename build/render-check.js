@@ -605,7 +605,8 @@ function checkDraftGuard () {
     ["window.removeEventListener('beforeunload', this.saveDraftNow)", 'beforeDestroy 摘掉监听'],
     ['saveDraftNow () {', 'saveDraftNow 方法'],
     ['scheduleDraftSave', '打字防抖存草稿'],
-    ['buildProblemCodeKey(this.problem._id, this.$route.params.contestID)', '与 beforeRouteLeave 同一把 key']
+    ['saveDraftFor (problemID, contestID)', 'saveDraftFor 方法'],
+    ['buildProblemCodeKey(problemID, contestID)', '与 beforeRouteLeave 同一把 key']
   ]
   const missing = need.filter(([s]) => src.indexOf(s) === -1).map(([, label]) => label)
   return {
@@ -1783,6 +1784,26 @@ function checkExamModeGuard () {
   })
 }
 
+// 2026-12-17：做题页「上一题 / 下一题」按钮 + Alt+P / Alt+N 快捷键
+function checkProblemNavShortcut () {
+  const problem = fs.readFileSync(path.join(ROOT, 'src/pages/oj/views/problem/Problem.vue'), 'utf8')
+  const list = fs.readFileSync(path.join(ROOT, 'src/pages/oj/views/problem/ProblemList.vue'), 'utf8')
+  const bad = []
+  if (problem.indexOf('nav-group') === -1) bad.push('工作区缺少上一题/下一题按钮组')
+  if (problem.indexOf('onNavKeydown') === -1) bad.push('缺少 Alt+N/P 键盘监听')
+  if (problem.indexOf("=== 'KeyN'") === -1 || problem.indexOf("=== 'KeyP'") === -1) bad.push('快捷键未绑定 Alt+N / Alt+P')
+  if (problem.indexOf("addEventListener('keydown', this.onNavKeydown, true)") === -1) bad.push('快捷键未在捕获阶段监听')
+  if (problem.indexOf('prepareProblemSwitch') === -1) bad.push('切题时未重置/恢复草稿')
+  if (problem.indexOf('goNextProblem') === -1 || problem.indexOf('goPrevProblem') === -1) bad.push('缺少切题方法')
+  if (list.indexOf('oj_problem_list_nav') === -1) bad.push('题目列表页未记录当前页题目顺序')
+  return Promise.resolve({
+    name: '做题页：上一题/下一题按钮 + Alt+N / Alt+P 快捷键',
+    ok: bad.length === 0,
+    detail: bad.length ? '❌ ' + bad.join('；')
+      : '按钮组 ✅ / 快捷键 Alt+N/P ✅ / 捕获阶段 ✅ / 切题恢复草稿 ✅ / 列表页顺序 ✅'
+  })
+}
+
 // ── 跑 ───────────────────────────────────────────────────────────
 // ⚠️ checkCoachReportCard 必须在第一个 Vue.use(VueRouter) 之前跑：
 //    vue-router 会把 $route 换成依赖 _routerRoot 的 getter，无 router 的组件会炸。
@@ -1792,6 +1813,7 @@ const cases = [checkAnnouncements, checkPaletteSwitch, checkRankFrozenColumns, c
                checkContestCountdown, checkExamPin, checkExamModeGuard,
                checkThemeSwitch, checkDraftGuard, checkThemeSafeSwap, checkMonacoLazy,
                checkUnreadPollInterval, checkTeacherFilterDropdown, checkMyContestDefault,
+               checkProblemNavShortcut,
                // ⚠️ checkExamDashboard 必须在 checkAdminContestList（内部 Vue.use(VueRouter)）之前：
                //    路由装上后 $route 变成依赖 _routerRoot 的 getter，无 router 的组件会炸。
                checkExamDashboard, checkAdminContestList,

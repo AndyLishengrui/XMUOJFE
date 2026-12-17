@@ -294,6 +294,15 @@
         this.query.view = ''
         this.$router.push({name: 'problem-list'})
       },
+      // 打开题目页：顺手把当前页的题目顺序记下来，
+      // 题目页里的「上一题 / 下一题」快捷键按这个顺序走
+      openProblem (row) {
+        try {
+          window.sessionStorage.setItem('oj_problem_list_nav',
+            JSON.stringify(this.problemList.map(p => p._id)))
+        } catch (e) {}
+        this.$router.push({name: 'problem-details', params: {problemID: row._id}})
+      },
       renderProblemLink (h, params) {
         return h('Button', {
           props: {
@@ -302,7 +311,7 @@
           },
           on: {
             click: () => {
-              this.$router.push({name: 'problem-details', params: {problemID: params.row._id}})
+              this.openProblem(params.row)
             }
           },
           style: {
@@ -318,7 +327,7 @@
           },
           on: {
             click: () => {
-              this.$router.push({name: 'problem-details', params: {problemID: params.row._id}})
+              this.openProblem(params.row)
             }
           },
           style: {

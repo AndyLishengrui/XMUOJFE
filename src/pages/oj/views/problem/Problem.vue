@@ -2,6 +2,25 @@
   <div class="flex-container problem-page" :class="{'is-split': isSplitView}">
     <div id="problem-main">
       <div class="workspace-bar">
+        <div class="ws-group nav-group" v-if="navIndex !== -1">
+          <Tooltip :content="prevProblemId ? '上一题（Alt+P）· ' + prevProblemId : '已是第一题'" placement="bottom">
+            <button type="button" class="ws-btn nav-text-btn"
+                    :class="{'is-disabled': !prevProblemId}" @click="goPrevProblem">
+              <Icon type="ios-arrow-back"></Icon>
+              <span>上一题</span>
+            </button>
+          </Tooltip>
+          <span class="nav-pos">{{ navIndex + 1 }}/{{ navProblemIds.length }}</span>
+          <Tooltip :content="nextProblemId ? '下一题（Alt+N）· ' + nextProblemId : '已是最后一题'" placement="bottom">
+            <button type="button" class="ws-btn nav-text-btn"
+                    :class="{'is-disabled': !nextProblemId}" @click="goNextProblem">
+              <span>下一题</span>
+              <Icon type="ios-arrow-forward"></Icon>
+            </button>
+          </Tooltip>
+        </div>
+        <span class="ws-sep" v-if="navIndex !== -1"></span>
+
         <span class="workspace-label"><Icon type="ios-browsers-outline"></Icon>工作区</span>
 
         <div class="ws-group">
@@ -182,6 +201,10 @@
                 <Tag type="dot" :color="submissionStatus.color" @click.native="handleRoute('/status/'+submissionId)">
                   {{$t('m.' + submissionStatus.text.replace(/ /g, "_"))}}
                 </Tag>
+                <Button v-if="Number(result.result) === 0 && nextProblemId" type="primary" size="small"
+                        style="margin-left: 8px" @click="goNextProblem">
+                  下一题 <Icon type="ios-arrow-forward"></Icon>
+                </Button>
                 <span> [ <Icon type="arrow-left-a"></Icon> 点击左侧按钮，查看详情 ]</span>
               </template>
               <template v-else-if="this.contestID && !OIContestRealTimePermission">
@@ -192,7 +215,13 @@
               </template>
             </div>
             <div v-else-if="problem.my_status === 0">
-              <Alert type="success" show-icon>{{$t('m.You_have_solved_the_problem')}}</Alert>
+              <Alert type="success" show-icon>
+                {{$t('m.You_have_solved_the_problem')}}
+                <Button v-if="nextProblemId" type="success" size="small"
+                        style="margin-left: 8px" @click="goNextProblem">
+                  下一题 <Icon type="ios-arrow-forward"></Icon>
+                </Button>
+              </Alert>
             </div>
             <div v-else-if="this.contestID && !OIContestRealTimePermission && submissionExists">
               <Alert type="success" show-icon>
@@ -421,26 +450,9 @@
       }
     },
     beforeRouteEnter (to, from, next) {
-      let problemCode = storage.get(buildProblemCodeKey(to.params.problemID, to.params.contestID))
-      if (problemCode) {
-        next(vm => {
-          vm.language = problemCode.language
-          vm.code = problemCode.code
-          // 🔑 主题偏好只在"存的时候的明暗 == 现在的明暗"时才恢复。
-          //    否则会把用户上次在亮色站点存的 'vs' 带到暗色站点上 ——
-          //    这正是"深靛下编码区还是 light"的成因之一。
-          //    老数据没有 scheme 字段（undefined ≠ 'light'）→ 自动落到站点默认值。
-          let siteDefault = defaultEditorTheme()
-          vm.theme = (problemCode.scheme === siteScheme())
-            ? problemCode.theme
-            : siteDefault
-          // 恢复出来的主题不是站点默认那套 ⇒ 是用户自己在编辑器里选过的，
-          // 以后换站点配色时别去动它（见 onSiteThemeChange）
-          vm.editorThemePicked = (vm.theme !== siteDefault)
-        })
-      } else {
-        next()
-      }
+      next(vm => {
+        vm.applySavedDraft(to.params.problemID, to.params.contestID)
+      })
     },
     mounted () {
       this.$store.commit(types.CHANGE_CONTEST_ITEM_VISIBLE, {menu: false})
@@ -450,10 +462,13 @@
       window.addEventListener('beforeunload', this.saveDraftNow)
       // 换配色已改成不刷新页面，编辑器主题靠这个事件自己跟（见 onSiteThemeChange）
       window.addEventListener('oj-theme-change', this.onSiteThemeChange)
+      // Alt+N / Alt+P 上一题、下一题（捕获阶段拦住，避免 Monaco 吞掉或误输入）
+      window.addEventListener('keydown', this.onNavKeydown, true)
     },
     beforeDestroy () {
       window.removeEventListener('beforeunload', this.saveDraftNow)
       window.removeEventListener('oj-theme-change', this.onSiteThemeChange)
+      window.removeEventListener('keydown', this.onNavKeydown, true)
       if (this.draftTimer) {
         clearTimeout(this.draftTimer)
       }
@@ -464,6 +479,7 @@
         this.$Loading.start()
         this.contestID = this.$route.params.contestID
         this.problemID = this.$route.params.problemID
+        this.ensureNavProblems()
         let func = this.$route.name === 'problem-details' ? 'getProblem' : 'getContestProblem'
         api[func](this.problemID, this.contestID).then(res => {
           this.$Loading.finish()
@@ -615,12 +631,124 @@
         if (!this.problem || !this.problem._id) {
           return
         }
-        storage.set(buildProblemCodeKey(this.problem._id, this.$route.params.contestID), {
+        this.saveDraftFor(this.problem._id, this.$route.params.contestID)
+      },
+      saveDraftFor (problemID, contestID) {
+        if (!problemID) {
+          return
+        }
+        storage.set(buildProblemCodeKey(problemID, contestID), {
           code: this.code,
           language: this.language,
           theme: this.theme,
           scheme: siteScheme()
         })
+      },
+      // 恢复某道题的本地草稿；没有草稿时把编辑器状态重置成新题的默认值
+      applySavedDraft (problemID, contestID) {
+        let problemCode = storage.get(buildProblemCodeKey(problemID, contestID))
+        // 🔑 主题偏好只在"存的时候的明暗 == 现在的明暗"时才恢复。
+        //    否则会把用户上次在亮色站点存的 'vs' 带到暗色站点上 ——
+        //    这正是"深靛下编码区还是 light"的成因之一。
+        //    老数据没有 scheme 字段（undefined ≠ 'light'）→ 自动落到站点默认值。
+        let siteDefault = defaultEditorTheme()
+        if (problemCode) {
+          this.language = problemCode.language
+          this.code = problemCode.code
+          this.theme = (problemCode.scheme === siteScheme())
+            ? problemCode.theme
+            : siteDefault
+          // 恢复出来的主题不是站点默认那套 ⇒ 是用户自己在编辑器里选过的，
+          // 以后换站点配色时别去动它（见 onSiteThemeChange）
+          this.editorThemePicked = (this.theme !== siteDefault)
+          return true
+        }
+        this.language = 'C++'
+        this.code = ''
+        this.theme = siteDefault
+        this.editorThemePicked = false
+        return false
+      },
+      // 同一页面内切题（上一题/下一题）：清掉上一题的提交状态，换成新题的草稿
+      prepareProblemSwitch (problemID, contestID) {
+        if (this.refreshStatus) {
+          clearTimeout(this.refreshStatus)
+          this.refreshStatus = null
+        }
+        this.submissionId = ''
+        this.submitted = false
+        this.submitting = false
+        this.statusVisible = false
+        this.submissionExists = false
+        this.captchaRequired = false
+        this.captchaCode = ''
+        this.captchaSrc = ''
+        this.result = {result: 9}
+        this.testResults = []
+        this.debugResult = null
+        this.debugStatus = ''
+        this.applySavedDraft(problemID, contestID)
+      },
+      // 比赛/题库内：取一次题目列表用来算上一题/下一题（列表已加载就不重复请求）
+      ensureNavProblems () {
+        if (!this.contestID) {
+          return
+        }
+        const list = this.$store.state.contest.contestProblems
+        if (list && list.length) {
+          return
+        }
+        const key = String(this.contestID)
+        if (this._navProblemsRequested === key) {
+          return
+        }
+        this._navProblemsRequested = key
+        this.$store.dispatch('getContestProblems')
+      },
+      goPrevProblem () {
+        if (this.prevProblemId) {
+          this.goToProblem(this.prevProblemId)
+        }
+      },
+      goNextProblem () {
+        if (this.nextProblemId) {
+          this.goToProblem(this.nextProblemId)
+        }
+      },
+      goToProblem (problemID) {
+        if (!problemID || String(problemID) === String(this.problemID)) {
+          return
+        }
+        this.saveDraftNow()
+        if (this.contestID) {
+          this.$router.push({
+            name: 'contest-problem-details',
+            params: {contestID: this.contestID, problemID: problemID}
+          })
+        } else {
+          this.$router.push({
+            name: 'problem-details',
+            params: {problemID: problemID}
+          })
+        }
+      },
+      onNavKeydown (e) {
+        if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat) {
+          return
+        }
+        const code = e.code || ''
+        const key = (e.key || '').toLowerCase()
+        const isNext = code === 'KeyN' || key === 'n'
+        const isPrev = code === 'KeyP' || key === 'p'
+        if (isNext && this.nextProblemId) {
+          e.preventDefault()
+          e.stopPropagation()
+          this.goNextProblem()
+        } else if (isPrev && this.prevProblemId) {
+          e.preventDefault()
+          e.stopPropagation()
+          this.goPrevProblem()
+        }
       },
       // 打字时防抖存草稿（连浏览器崩溃也不丢）
       scheduleDraftSave () {
@@ -846,6 +974,40 @@
       contestEnded () {
         return this.contestStatus === CONTEST_STATUS.ENDED
       },
+      contestProblems () {
+        return this.$store.state.contest.contestProblems || []
+      },
+      // 上一题/下一题的题目顺序：
+      // - 比赛/题库页：取本题库的题目列表（与题目列表页同序）
+      // - 公共题目页：取题目列表页点进来时记在 sessionStorage 里的当前页题目顺序
+      navProblemIds () {
+        if (this.contestID) {
+          return this.contestProblems.map(p => String(p._id))
+        }
+        try {
+          const raw = window.sessionStorage.getItem('oj_problem_list_nav')
+          const ids = raw ? JSON.parse(raw) : []
+          return Array.isArray(ids) ? ids.map(id => String(id)) : []
+        } catch (e) {
+          return []
+        }
+      },
+      navIndex () {
+        return this.navProblemIds.indexOf(String(this.problemID || ''))
+      },
+      prevProblemId () {
+        if (this.navIndex > 0) {
+          return this.navProblemIds[this.navIndex - 1]
+        }
+        return ''
+      },
+      nextProblemId () {
+        const ids = this.navProblemIds
+        if (this.navIndex >= 0 && this.navIndex < ids.length - 1) {
+          return ids[this.navIndex + 1]
+        }
+        return ''
+      },
       submissionStatus () {
         return {
           text: JUDGE_STATUS[this.result.result]['name'],
@@ -875,7 +1037,15 @@
       next()
     },
     watch: {
-      '$route' () {
+      '$route' (to, from) {
+        // 同一页面内切到另一道题（上一题/下一题、浏览器后退）：
+        // 先把旧题的代码存进旧题草稿，再恢复新题草稿并重新加载题目
+        const toPid = to.params.problemID
+        const fromPid = from.params.problemID
+        if (toPid && fromPid && String(toPid) !== String(fromPid)) {
+          this.saveDraftFor(fromPid, from.params.contestID)
+          this.prepareProblemSwitch(toPid, to.params.contestID)
+        }
         this.init()
       },
       // 一打字就防抖存草稿 ⇒ 离开页面/刷新/崩溃都不会丢
@@ -897,6 +1067,35 @@
     justify-content: flex-end;
     align-items: center;
     margin-bottom: 10px;
+
+    // 上一题/下一题放左边，和右侧的工作区按钮分开
+    .nav-group {
+      margin-right: auto;
+    }
+
+    .nav-text-btn {
+      width: auto;
+      padding: 0 8px;
+      gap: 3px;
+      font-size: 12px;
+
+      &.is-disabled {
+        opacity: .4;
+        cursor: not-allowed;
+
+        &:hover {
+          color: var(--c-text-3);
+          background: transparent;
+        }
+      }
+    }
+
+    .nav-pos {
+      padding: 0 4px;
+      font-size: 12px;
+      color: var(--c-text-3);
+      white-space: nowrap;
+    }
 
     .workspace-label {
       display: flex;
