@@ -4,17 +4,15 @@
       <div class="workspace-bar">
         <div class="ws-group nav-group" v-if="navIndex !== -1">
           <Tooltip :content="prevProblemId ? '上一题（Alt+P）· ' + prevProblemId : '已是第一题'" placement="bottom">
-            <button type="button" class="ws-btn nav-text-btn"
+            <button type="button" class="ws-btn nav-btn"
                     :class="{'is-disabled': !prevProblemId}" @click="goPrevProblem">
               <Icon type="ios-arrow-back"></Icon>
-              <span>上一题</span>
             </button>
           </Tooltip>
           <span class="nav-pos">{{ navIndex + 1 }}/{{ navProblemIds.length }}</span>
           <Tooltip :content="nextProblemId ? '下一题（Alt+N）· ' + nextProblemId : '已是最后一题'" placement="bottom">
-            <button type="button" class="ws-btn nav-text-btn"
+            <button type="button" class="ws-btn nav-btn"
                     :class="{'is-disabled': !nextProblemId}" @click="goNextProblem">
-              <span>下一题</span>
               <Icon type="ios-arrow-forward"></Icon>
             </button>
           </Tooltip>
@@ -1073,12 +1071,7 @@
       margin-right: auto;
     }
 
-    .nav-text-btn {
-      width: auto;
-      padding: 0 8px;
-      gap: 3px;
-      font-size: 12px;
-
+    .nav-btn {
       &.is-disabled {
         opacity: .4;
         cursor: not-allowed;
