@@ -1,40 +1,36 @@
 <template>
   <div style="margin: 0px 0px 15px 0px">
-    <Row type="flex" justify="space-between" class="header">
-      <Col :span=12>
-      <div>
-        <span>{{$t('m.Language')}}:</span>
-        <Select :value="language" @on-change="onLangChange" class="adjust">
+    <div class="header">
+      <div class="tb-group">
+        <span class="tb-label">语言</span>
+        <Select :value="language" @on-change="onLangChange" class="adjust lang-select">
           <Option v-for="item in filteredLanguages" :key="item" :value="item">{{item}}
           </Option>
         </Select>
 
-        <Tooltip :content="this.$i18n.t('m.Reset_to_default_code_definition')" placement="top" style="margin-left: 10px">
+        <Tooltip :content="this.$i18n.t('m.Reset_to_default_code_definition')" placement="top">
           <Button icon="refresh" @click="onResetClick"></Button>
         </Tooltip>
 
-        <Tooltip :content="this.$i18n.t('m.Upload_file')" placement="top" style="margin-left: 10px">
+        <Tooltip :content="this.$i18n.t('m.Upload_file')" placement="top">
           <Button icon="upload" @click="onUploadFile"></Button>
         </Tooltip>
 
-        <Tooltip :content="'编辑器设置'" placement="top" style="margin-left: 10px">
+        <Tooltip :content="'编辑器设置'" placement="top">
           <Button icon="gear-b" @click="settingsVisible = true"></Button>
         </Tooltip>
 
         <input type="file" id="file-uploader" style="display: none" @change="onUploadFileDone">
 
       </div>
-      </Col>
-      <Col :span=12>
-      <div class="fl-right">
-        <span>{{$t('m.Theme')}}:</span>
-        <Select :value="theme" @on-change="onThemeChange" class="adjust">
+      <div class="tb-group">
+        <span class="tb-label">{{$t('m.Theme')}}</span>
+        <Select :value="theme" @on-change="onThemeChange" class="adjust theme-select">
           <Option v-for="item in themes" :key="item.label" :value="item.value">{{item.label}}
           </Option>
         </Select>
       </div>
-      </Col>
-    </Row>
+    </div>
     <div ref="editorContainer" class="monaco-container"></div>
 
     <!-- Action Bar -->
@@ -625,13 +621,32 @@
 
 <style lang="less" scoped>
   .header {
-    margin: 5px 5px 15px 5px;
-    .adjust {
-      width: 150px;
-      margin-left: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    gap: 12px;
+    margin: 5px 5px 15px;
+
+    .tb-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      min-width: 0;
     }
-    .fl-right {
-      float: right;
+    .tb-label {
+      flex-shrink: 0;
+    }
+    .adjust {
+      flex-shrink: 1;
+      min-width: 0;
+    }
+    .lang-select {
+      width: 110px;
+    }
+    .theme-select {
+      width: 105px;
     }
   }
 
