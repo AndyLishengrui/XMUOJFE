@@ -50,6 +50,9 @@
         <Menu-item name="/PixelTyper">
           像素打字训练营
         </Menu-item>
+        <Menu-item name="/iSnow">
+          iSnow
+        </Menu-item>
         <Menu-item name="/vscode">
           下载 VS Code 插件
         </Menu-item>
@@ -182,6 +185,8 @@
           window.location.href = '/messages'
         } else if (route === '/PixelTyper') {
           window.location.href = '/PixelTyper/'
+        } else if (route === '/iSnow') {
+          window.location.href = '/iSnow/'
         } else if (route && route.indexOf('admin') < 0) {
           this.$router.push(route)
         } else {
