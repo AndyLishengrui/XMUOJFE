@@ -1804,6 +1804,23 @@ function checkProblemNavShortcut () {
   })
 }
 
+// 2026-12-21：后台新建/编辑题目时，tag 输入框里未按回车的文字在保存时应自动确认；
+// 没有标签时必须在前端给出明确提示（后端会报 At least one valid tag is required）。
+function checkProblemTagAutoCommit () {
+  const problem = fs.readFileSync(path.join(ROOT, 'src/pages/admin/views/problem/Problem.vue'), 'utf8')
+  const bad = []
+  if (problem.indexOf('async submit ()') === -1) bad.push('submit 未改为 async')
+  if (problem.indexOf(".trim()) {\n          const added = await this.addTag()") === -1) bad.push('保存时未自动确认 tagInput')
+  if (problem.indexOf('Please add at least one tag') === -1) bad.push('缺少至少一个标签的前端校验')
+  if (problem.indexOf('No tag selected will fall back to toTag automatically.') !== -1) bad.push('仍保留与后端不符的 toTag 提示')
+  return Promise.resolve({
+    name: '后台建题：tag 输入框未回车的文字保存时自动添加 + 空标签前端提示',
+    ok: bad.length === 0,
+    detail: bad.length ? '❌ ' + bad.join('；')
+      : 'async submit ✅ / 自动 addTag ✅ / 空标签前端校验 ✅ / 提示文案已更正 ✅'
+  })
+}
+
 // ── 跑 ───────────────────────────────────────────────────────────
 // ⚠️ checkCoachReportCard 必须在第一个 Vue.use(VueRouter) 之前跑：
 //    vue-router 会把 $route 换成依赖 _routerRoot 的 getter，无 router 的组件会炸。
@@ -1813,7 +1830,7 @@ const cases = [checkAnnouncements, checkPaletteSwitch, checkRankFrozenColumns, c
                checkContestCountdown, checkExamPin, checkExamModeGuard,
                checkThemeSwitch, checkDraftGuard, checkThemeSafeSwap, checkMonacoLazy,
                checkUnreadPollInterval, checkTeacherFilterDropdown, checkMyContestDefault,
-               checkProblemNavShortcut,
+               checkProblemNavShortcut, checkProblemTagAutoCommit,
                // ⚠️ checkExamDashboard 必须在 checkAdminContestList（内部 Vue.use(VueRouter)）之前：
                //    路由装上后 $route 变成依赖 _routerRoot 的 getter，无 router 的组件会炸。
                checkExamDashboard, checkAdminContestList,

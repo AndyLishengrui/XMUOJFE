@@ -108,7 +108,7 @@
                 :fetch-suggestions="querySearch">
               </el-autocomplete>
               <el-button class="button-new-tag" v-else size="small" @click="inputVisible = true">+ {{$t('m.New_Tag')}}</el-button>
-              <p class="form-help">No tag selected will fall back to toTag automatically.</p>
+              <p class="form-help">Type a tag and press Enter (or pick a suggestion). At least one tag is required.</p>
             </el-form-item>
           </el-col>
           <el-col :span="8">
@@ -490,22 +490,24 @@
         this.problem.test_case_id = ''
       },
       addTag (item) {
-        let inputValue = item && item.value ? item.value : this.tagInput
+        let inputValue = (item && item.value ? item.value : this.tagInput || '').trim()
         if (!inputValue) {
           this.inputVisible = false
           this.tagInput = ''
-          return
+          return Promise.resolve(false)
         }
         this.tagCreating = true
-        api.createProblemTag({name: inputValue}).then(res => {
+        return api.createProblemTag({name: inputValue}).then(res => {
           this.appendTag(res.data.data.name)
           this.inputVisible = false
           this.tagInput = ''
           this.tagCreating = false
+          return true
         }).catch(err => {
           this.tagCreating = false
           let message = (err.data && err.data.data) || 'Create tag failed'
           this.$error(message)
+          return false
         })
       },
       closeTag (tag) {
@@ -561,7 +563,7 @@
           })
         })
       },
-      submit () {
+      async submit () {
         if (!this.problem.samples.length) {
           this.$error('Sample is required')
           return
@@ -608,8 +610,20 @@
             }
           }
         }
-        this.problem.languages = this.problem.languages.sort()
+        // 输入框里还没按回车的 tag：保存时自动确认，避免 tags 为空被后端拒绝
+        if ((this.tagInput || '').trim()) {
+          const added = await this.addTag()
+          if (!added) {
+            return
+          }
+        }
         this.problem.tags = Array.from(new Set(this.problem.tags.map(tag => tag.trim()).filter(tag => tag)))
+        if (!this.problem.tags.length) {
+          this.error.tags = 'Please add at least one tag'
+          this.$error(this.error.tags)
+          return
+        }
+        this.problem.languages = this.problem.languages.sort()
         this.problem.template = {}
         for (let k in this.template) {
           if (this.template[k].checked) {
@@ -653,7 +667,7 @@
       }
     }
     .input-new-tag {
-      width: 78px;
+      width: 140px;
     }
     .button-new-tag {
       height: 24px;
