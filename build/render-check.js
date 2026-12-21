@@ -1805,19 +1805,19 @@ function checkProblemNavShortcut () {
 }
 
 // 2026-12-21：后台新建/编辑题目时，tag 输入框里未按回车的文字在保存时应自动确认；
-// 没有标签时必须在前端给出明确提示（后端会报 At least one valid tag is required）。
+// 没有标签时回退到默认标签 toTag（与后端 sync_tags 一致）。
 function checkProblemTagAutoCommit () {
   const problem = fs.readFileSync(path.join(ROOT, 'src/pages/admin/views/problem/Problem.vue'), 'utf8')
   const bad = []
   if (problem.indexOf('async submit ()') === -1) bad.push('submit 未改为 async')
   if (problem.indexOf(".trim()) {\n          const added = await this.addTag()") === -1) bad.push('保存时未自动确认 tagInput')
-  if (problem.indexOf('Please add at least one tag') === -1) bad.push('缺少至少一个标签的前端校验')
-  if (problem.indexOf('No tag selected will fall back to toTag automatically.') !== -1) bad.push('仍保留与后端不符的 toTag 提示')
+  if (problem.indexOf("this.problem.tags = ['toTag']") === -1) bad.push('空标签未回退到 toTag')
+  if (problem.indexOf('No tag selected will fall back to toTag automatically.') !== -1) bad.push('仍保留过时的提示文案')
   return Promise.resolve({
-    name: '后台建题：tag 输入框未回车的文字保存时自动添加 + 空标签前端提示',
+    name: '后台建题：tag 输入框未回车的文字保存时自动添加 + 空标签回退 toTag',
     ok: bad.length === 0,
     detail: bad.length ? '❌ ' + bad.join('；')
-      : 'async submit ✅ / 自动 addTag ✅ / 空标签前端校验 ✅ / 提示文案已更正 ✅'
+      : 'async submit ✅ / 自动 addTag ✅ / 空标签回退 toTag ✅ / 提示文案已更正 ✅'
   })
 }
 

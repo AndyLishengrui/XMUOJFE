@@ -108,7 +108,7 @@
                 :fetch-suggestions="querySearch">
               </el-autocomplete>
               <el-button class="button-new-tag" v-else size="small" @click="inputVisible = true">+ {{$t('m.New_Tag')}}</el-button>
-              <p class="form-help">Type a tag and press Enter (or pick a suggestion). At least one tag is required.</p>
+              <p class="form-help">Type a tag and press Enter (or pick a suggestion). Leave empty to use the default tag toTag.</p>
             </el-form-item>
           </el-col>
           <el-col :span="8">
@@ -619,9 +619,8 @@
         }
         this.problem.tags = Array.from(new Set(this.problem.tags.map(tag => tag.trim()).filter(tag => tag)))
         if (!this.problem.tags.length) {
-          this.error.tags = 'Please add at least one tag'
-          this.$error(this.error.tags)
-          return
+          // 没有标签时回退到默认标签 toTag
+          this.problem.tags = ['toTag']
         }
         this.problem.languages = this.problem.languages.sort()
         this.problem.template = {}
