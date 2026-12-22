@@ -45,7 +45,7 @@
                     :key="tag.name"
                     class="tag-pill"
                     :class="{ 'is-active': query.tag === tag.name }"
-                    @click="pickTag(tag.name)">{{tag.name}}</span>
+                    @click="pickTag(tag.name)">{{tag.name}}<span class="tag-pill-count">{{tag.problem_count}}</span></span>
             </div>
             <div v-if="!filteredTagList.length" class="tag-picker-empty">{{$t('m.No_Tags_Found')}}</div>
           </div>
@@ -604,6 +604,12 @@
     color: var(--c-text-inverse);
     background: var(--c-brand);
     border-color: var(--c-brand);
+  }
+
+  .tag-pill-count {
+    margin-left: 5px;
+    font-size: 11px;
+    opacity: .65;
   }
 
   .tag-picker-empty {
