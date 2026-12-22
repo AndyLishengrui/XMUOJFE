@@ -47,20 +47,40 @@ function breakLongWords (value, length = 16) {
 function compareDisplayId (left, right) {
   let a = String(left || '')
   let b = String(right || '')
-  let numericPattern = /^\d+$/
-  let aIsNumeric = numericPattern.test(a)
-  let bIsNumeric = numericPattern.test(b)
-
-  if (aIsNumeric && bIsNumeric) {
-    let diff = parseInt(a, 10) - parseInt(b, 10)
-    if (diff !== 0) {
-      return diff
-    }
-    if (a.length !== b.length) {
-      return a.length - b.length
+  // 自然排序：把题号拆成数字段和非数字段逐段比较。
+  // 例：EXAM.2 < EXAM.10（纯字符串比较会把 EXAM.10 排在 EXAM.2 前面），
+  //     1-1-2 < 1-1-10；纯数字（10 vs 9）和原来的行为一致。
+  let aParts = a.match(/\d+|\D+/g) || []
+  let bParts = b.match(/\d+|\D+/g) || []
+  let len = Math.min(aParts.length, bParts.length)
+  for (let i = 0; i < len; i++) {
+    let x = aParts[i]
+    let y = bParts[i]
+    let xIsNumeric = /^\d+$/.test(x)
+    let yIsNumeric = /^\d+$/.test(y)
+    if (xIsNumeric && yIsNumeric) {
+      // 去前导零后按长度、字典序比较，避免超长数字丢精度
+      let nx = x.replace(/^0+(?=\d)/, '')
+      let ny = y.replace(/^0+(?=\d)/, '')
+      if (nx.length !== ny.length) {
+        return nx.length - ny.length
+      }
+      if (nx !== ny) {
+        return nx < ny ? -1 : 1
+      }
+      if (x.length !== y.length) {
+        return x.length - y.length
+      }
+    } else {
+      let diff = x.localeCompare(y)
+      if (diff !== 0) {
+        return diff
+      }
     }
   }
-
+  if (aParts.length !== bParts.length) {
+    return aParts.length - bParts.length
+  }
   return a.localeCompare(b)
 }
 
