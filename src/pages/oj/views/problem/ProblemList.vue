@@ -25,10 +25,10 @@
       </Dropdown>
 
       <!-- 标签筛选：全站有 327 个标签，侧栏永远列不完 → 改成「可搜索的下拉」 -->
-      <Poptip v-model="tagPickerVisible" placement="bottom-end" width="380" trigger="click">
-        <Button :type="query.tag ? 'primary' : 'default'">
+      <Poptip v-model="tagPickerVisible" placement="bottom-end" width="420" trigger="click">
+        <Button :type="query.tags.length ? 'primary' : 'default'">
           <Icon type="pricetags"></Icon>
-          {{ query.tag || $t('m.Tags') }}
+          {{ tagButtonLabel }}
           <Icon type="arrow-down-b"></Icon>
         </Button>
         <div slot="content" class="tag-picker">
@@ -36,18 +36,22 @@
                  :placeholder="$t('m.Tag_Search_Placeholder')"
                  icon="ios-search-strong"/>
           <div class="tag-picker-list">
-            <div v-if="query.tag" class="tag-picker-current">
+            <div v-if="query.tags.length" class="tag-picker-current">
               <span class="tag-picker-label">{{$t('m.Current_Tag')}}</span>
-              <Tag color="blue" closable @on-close="clearTagFilter">{{query.tag}}</Tag>
+              <Tag v-for="tag in query.tags" :key="'current-' + tag" color="blue" closable
+                   @on-close="removeTag(tag)">{{tag}}</Tag>
             </div>
-            <div class="tag-picker-cloud">
-              <span v-for="tag in filteredTagList"
-                    :key="tag.name"
-                    class="tag-pill"
-                    :class="{ 'is-active': query.tag === tag.name }"
-                    @click="pickTag(tag.name)">{{tag.name}}<span class="tag-pill-count">{{tag.problem_count}}</span></span>
+            <div v-for="group in groupedTagList" :key="group.key" class="tag-picker-group">
+              <div class="tag-group-title">{{group.label}}</div>
+              <div class="tag-picker-cloud">
+                <span v-for="tag in group.tags"
+                      :key="tag.name"
+                      class="tag-pill"
+                      :class="{ 'is-active': isTagSelected(tag.name) }"
+                      @click="pickTag(tag.name)">{{tag.name}}<span class="tag-pill-count">{{tag.problem_count}}</span></span>
+              </div>
             </div>
-            <div v-if="!filteredTagList.length" class="tag-picker-empty">{{$t('m.No_Tags_Found')}}</div>
+            <div v-if="!groupedTagList.length" class="tag-picker-empty">{{$t('m.No_Tags_Found')}}</div>
           </div>
         </div>
       </Poptip>
@@ -94,8 +98,8 @@
       <Tag v-if="query.difficulty" closable color="gold" @on-close="removeDifficultyFilter">
         {{$t('m.Difficulty')}}: {{$t('m.' + query.difficulty)}}
       </Tag>
-      <Tag v-if="query.tag" closable color="green" @on-close="clearTagFilter">
-        {{$t('m.Tags')}}: {{query.tag}}
+      <Tag v-for="tag in query.tags" :key="'filter-' + tag" closable color="green" @on-close="removeTag(tag)">
+        {{$t('m.Tags')}}: {{tag}}
       </Tag>
     </div>
 
@@ -157,7 +161,7 @@
         query: {
           keyword: '',
           difficulty: '',
-          tag: '',
+          tags: [],
           page: 1,
           limit: DEFAULT_PAGE_SIZE,
           view: '',
@@ -179,7 +183,14 @@
         let query = this.$route.query
         this.query.difficulty = query.difficulty || ''
         this.query.keyword = query.keyword || ''
-        this.query.tag = query.tag || ''
+        let routeTags = []
+        if (query.tags) {
+          routeTags = String(query.tags).split(',').map(tag => tag.trim()).filter(Boolean)
+        }
+        if (query.tag) {
+          routeTags.push(String(query.tag))
+        }
+        this.query.tags = Array.from(new Set(routeTags))
         this.query.page = parseInt(query.page) || 1
         if (this.query.page < 1) {
           this.query.page = 1
@@ -196,9 +207,15 @@
         this.getProblemList()
       },
       pushRouter () {
+        let query = Object.assign({}, this.query, {
+          tags: this.query.tags.join(',')
+        })
+        if (!query.tags) {
+          delete query.tags
+        }
         this.$router.push({
           name: 'problem-list',
-          query: utils.filterEmptyValue(this.query)
+          query: utils.filterEmptyValue(query)
         })
       },
       getProblemList () {
@@ -206,7 +223,7 @@
         let searchQuery = {
           difficulty: this.query.difficulty,
           keyword: this.query.keyword,
-          tag: this.query.tag
+          tags: this.query.tags.join(',')
         }
         this.loadings.table = true
         api.getProblemList(offset, this.query.limit, searchQuery).then(res => {
@@ -227,18 +244,34 @@
         })
       },
       filterByTag (tagName) {
-        this.query.tag = tagName
+        this.query.tags = [tagName]
         this.query.page = 1
         this.pushRouter()
       },
-      // 弹层里点标签：筛选 + 收起弹层（并清掉搜索词，下次打开是完整列表）
+      isTagSelected (tagName) {
+        return this.query.tags.indexOf(tagName) !== -1
+      },
+      // 弹层里点标签：同维度多选可切换；不同维度之间由后端做 AND 组合
       pickTag (tagName) {
-        this.filterByTag(tagName)
-        this.tagPickerVisible = false
-        this.tagKeyword = ''
+        const index = this.query.tags.indexOf(tagName)
+        if (index === -1) {
+          this.query.tags.push(tagName)
+        } else {
+          this.query.tags.splice(index, 1)
+        }
+        this.query.page = 1
+        this.pushRouter()
+      },
+      removeTag (tagName) {
+        const index = this.query.tags.indexOf(tagName)
+        if (index !== -1) {
+          this.query.tags.splice(index, 1)
+          this.query.page = 1
+          this.pushRouter()
+        }
       },
       clearTagFilter () {
-        this.query.tag = ''
+        this.query.tags = []
         this.query.page = 1
         this.pushRouter()
       },
@@ -400,10 +433,19 @@
     computed: {
       ...mapGetters(['isAuthenticated']),
       currentDifficultyLabel () {
-        return this.query.difficulty === '' ? this.$i18n.t('m.Difficulty') : this.$i18n.t('m.' + this.query.difficulty)
+        return this.query.difficulty === '' ? this.$t('m.Difficulty') : this.$t('m.' + this.query.difficulty)
+      },
+      tagButtonLabel () {
+        if (!this.query.tags.length) {
+          return this.$t('m.Tags')
+        }
+        if (this.query.tags.length === 1) {
+          return this.query.tags[0]
+        }
+        return this.query.tags[0] + ' +' + (this.query.tags.length - 1)
       },
       hasActiveFilters () {
-        return !!(this.query.keyword || this.query.difficulty || this.query.tag)
+        return !!(this.query.keyword || this.query.difficulty || this.query.tags.length)
       },
       sortedTagList () {
         return this.tagList.slice().sort((left, right) => {
@@ -424,6 +466,19 @@
           }
           return tag.name.toLowerCase().indexOf(keyword) !== -1
         })
+      },
+      groupedTagList () {
+        const groups = [
+          { key: 'topic', label: this.$t('m.Tag_Group_Topic') },
+          { key: 'source', label: this.$t('m.Tag_Group_Source') },
+          { key: 'exam', label: this.$t('m.Tag_Group_Exam') },
+          { key: 'series', label: this.$t('m.Tag_Group_Series') }
+        ]
+        return groups.map(group => ({
+          key: group.key,
+          label: group.label,
+          tags: this.filteredTagList.filter(tag => (tag.category || 'topic') === group.key)
+        })).filter(group => group.tags.length > 0)
       },
       visibleTagList () {
         if (this.tagsExpanded) {
@@ -604,6 +659,17 @@
     color: var(--c-text-inverse);
     background: var(--c-brand);
     border-color: var(--c-brand);
+  }
+
+  .tag-picker-group + .tag-picker-group {
+    margin-top: 12px;
+  }
+
+  .tag-group-title {
+    margin-bottom: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--c-text-3);
   }
 
   .tag-pill-count {
