@@ -53,3 +53,8 @@ if curl -fsSI --max-time 15 "$CHECK_URL" >/dev/null; then
 else
   echo "frontend copied and service restarted; retry $CHECK_URL in a few seconds if the service is still warming up" >&2
 fi
+# 自定义 dist 目录回补（PixelTyper/lqsol/AITeaching/bonnke 不在源码 dist 里，会被上面的 rm -rf 清掉）
+if [ -f /home/ubuntu/dist_extras/restore.sh ]; then
+  echo 'restoring dist extras (PixelTyper/lqsol/AITeaching/bonnke)...'
+  bash /home/ubuntu/dist_extras/restore.sh
+fi
