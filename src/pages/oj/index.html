@@ -23,24 +23,80 @@
        在 ~0.5MB/s 的出口上把带宽吃光（2026-10-14 首页卡住的元凶）。
        现在改成按需：只有题目页的 MonacoEditor.vue 会调 window.__loadMonaco()。 -->
   <script>
+    // 2026-12-23 修复「加载中卡住 / 失败后旧页面永远加载不出编辑器」：
+    //   ① 旧版 promise 失败后不清空 → 之后每次 __loadMonaco() 都直接返回同一个 rejected promise；
+    //   ② 没有任何超时 → 模块请求挂起时 promise 永不 settle，页面永远停在加载中；
+    //   ③ loader 已经载入但模块加载失败时，重试前先 require.reset() 清掉 AMD 的失败模块缓存。
     window.__loadMonaco = (function () {
       var promise = null
+      var LOAD_TIMEOUT_MS = 30000
+      var loaderLoaded = false
+      var needsReset = false
+      function timeoutError () {
+        var err = new Error('Monaco 加载超时')
+        err.timeout = true
+        return err
+      }
       return function loadMonaco () {
         if (window.monaco) return Promise.resolve(window.monaco)
         if (promise) return promise
         promise = new Promise(function (resolve, reject) {
+          var settled = false
+          var timer = setTimeout(function () {
+            finish(timeoutError())
+          }, LOAD_TIMEOUT_MS)
+          function finish (err) {
+            if (settled) return
+            settled = true
+            clearTimeout(timer)
+            if (err) {
+              promise = null // 允许下次重试
+              needsReset = true
+              reject(err)
+            } else {
+              resolve(window.monaco)
+            }
+          }
+          function startRequire () {
+            // 仅在上一次加载失败后重试时才 reset；reset 会连 paths 配置一起丢掉，必须重新 config
+            if (needsReset && window.require && typeof window.require.reset === 'function') {
+              try {
+                window.require.reset()
+                window.require.config({ paths: { vs: '/static/monaco/vs' } })
+              } catch (e) {}
+              needsReset = false
+            }
+            try {
+              window.require(['vs/editor/editor.main'], function () {
+                if (window.monaco) {
+                  finish(null)
+                } else {
+                  finish(new Error('Monaco 模块已加载但未就绪'))
+                }
+              }, function (err) {
+                finish(err || new Error('Monaco 模块加载失败'))
+              })
+            } catch (e) {
+              finish(e)
+            }
+          }
+          if (loaderLoaded && typeof window.require === 'function') {
+            startRequire()
+            return
+          }
           // Monaco 的 AMD loader 读的是「脚本加载前」就存在的全局 require 配置对象
-          window.require = { paths: { vs: '/static/monaco/vs' } }
+          if (typeof window.require !== 'function') {
+            window.require = { paths: { vs: '/static/monaco/vs' } }
+          }
           var s = document.createElement('script')
           s.src = '/static/monaco/vs/loader.js'
           s.onload = function () {
-            window.require(['vs/editor/editor.main'], function () {
-              resolve(window.monaco)
-            }, reject)
+            loaderLoaded = true
+            startRequire()
           }
           s.onerror = function () {
-            promise = null // 允许下次重试
-            reject(new Error('Monaco loader.js 加载失败'))
+            if (s.parentNode) s.parentNode.removeChild(s)
+            finish(new Error('Monaco loader.js 加载失败'))
           }
           document.head.appendChild(s)
         })

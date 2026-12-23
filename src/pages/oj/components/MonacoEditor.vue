@@ -31,7 +31,23 @@
         </Select>
       </div>
     </div>
-    <div ref="editorContainer" class="monaco-container"></div>
+    <div class="monaco-wrap">
+      <div ref="editorContainer" class="monaco-container"></div>
+      <div v-if="!editorReady" class="monaco-overlay">
+        <template v-if="!editorError">
+          <div class="monaco-overlay-title">正在加载代码编辑器…</div>
+          <div class="monaco-overlay-sub">首次加载需要下载约 1MB 资源，请稍候，尽量不要反复刷新</div>
+        </template>
+        <template v-else>
+          <div class="monaco-overlay-title">代码编辑器加载未完成</div>
+          <div class="monaco-overlay-sub">{{ editorError }}</div>
+          <div class="monaco-overlay-actions">
+            <Button type="primary" size="small" @click="retryLoadMonaco">重试加载</Button>
+            <Button size="small" @click="reloadPage">重新打开页面</Button>
+          </div>
+        </template>
+      </div>
+    </div>
 
     <!-- Action Bar -->
     <div class="action-bar">
@@ -328,6 +344,10 @@
     data () {
       return {
         editor: null,
+        editorReady: false,
+        editorError: '',
+        monacoWatchTimer: null,
+        monacoRetryTimer: null,
         fontSize: 14,
         fontSizes: [12, 14, 16, 18, 20],
         tabSize: 4,
@@ -395,6 +415,9 @@
     },
     methods: {
       waitForMonaco (attempt) {
+        if (this.editor || this.editorReady) {
+          return
+        }
         if (window.monaco) {
           this.initEditor()
           return
@@ -402,14 +425,13 @@
         // Monaco 不再由 index.html 预加载（那会让每次开页都白下 ~1MB）—— 这里按需拉起。
         if (typeof window.__loadMonaco === 'function') {
           window.__loadMonaco().then(() => {
-            this.initEditor()
-          }).catch(err => {
-            const n = attempt || 0
-            if (n >= 3) {
-              console.error('Monaco 加载失败，代码编辑器不可用：', err)
-              return
+            if (window.monaco) {
+              this.initEditor()
+            } else {
+              this.onMonacoLoadError(new Error('Monaco 未就绪'), attempt)
             }
-            setTimeout(() => this.waitForMonaco(n + 1), 500 * (n + 1))
+          }).catch(err => {
+            this.onMonacoLoadError(err, attempt)
           })
           return
         }
@@ -423,6 +445,57 @@
         }
         setTimeout(check, 100)
       },
+      onMonacoLoadError (err, attempt) {
+        if (this.editorReady) return
+        const n = attempt || 0
+        const isTimeout = !!(err && err.timeout)
+        console.error('Monaco 加载失败（第 %d 次）：', n + 1, err)
+        if (isTimeout) {
+          // 可能只是网络慢、下载还在路上：不要重复拉资源，继续被动等待 window.monaco 出现
+          this.editorError = '加载时间较长（网络较慢），可点击「重试加载」或稍等片刻自动恢复'
+          this.startMonacoWatch()
+          return
+        }
+        if (n < 2) {
+          // 真实失败（脚本加载出错）：短暂等待后自动重试
+          this.editorError = '加载失败，正在自动重试…'
+          clearTimeout(this.monacoRetryTimer)
+          this.monacoRetryTimer = setTimeout(() => {
+            if (!this.editorReady && !this._isDestroyed) {
+              this.waitForMonaco(n + 1)
+            }
+          }, 1500 * (n + 1))
+          return
+        }
+        this.editorError = '编辑器资源加载失败，请点击「重试加载」；若仍失败请「重新打开页面」（不要用 Ctrl+F5）'
+        this.startMonacoWatch()
+      },
+      startMonacoWatch () {
+        if (this.monacoWatchTimer || this._isDestroyed) return
+        this.monacoWatchTimer = setInterval(() => {
+          if (window.monaco) {
+            this.stopMonacoWatch()
+            this.editorError = ''
+            this.initEditor()
+          }
+        }, 1000)
+      },
+      stopMonacoWatch () {
+        if (this.monacoWatchTimer) {
+          clearInterval(this.monacoWatchTimer)
+          this.monacoWatchTimer = null
+        }
+      },
+      retryLoadMonaco () {
+        if (this.editorReady) return
+        this.stopMonacoWatch()
+        this.editorError = ''
+        this.waitForMonaco(0)
+      },
+      reloadPage () {
+        // 普通刷新（不要 hard reload / Ctrl+F5：那会绕过缓存重新下载 945KB 的编辑器分片）
+        window.location.reload()
+      },
       initEditor () {
         const monaco = window.monaco
         if (!monaco) {
@@ -430,6 +503,10 @@
           setTimeout(() => this.initEditor(), 100)
           return
         }
+        if (this.editor) return
+        this.stopMonacoWatch()
+        clearTimeout(this.monacoRetryTimer)
+        this.editorError = ''
         // Register C++ template completion provider
         registerCppTemplateCompletion()
         // Python / C++ / C 标准库 API 补全 + 参数签名 + hover（不依赖算法模板开关，考试也可用）
@@ -461,35 +538,43 @@
           e.stopPropagation()
         }, true)
 
-        this.editor = monaco.editor.create(this.$refs.editorContainer, {
-          value: this.value,
-          language: this.mode[this.language] || 'plaintext',
-          theme: this.theme,
-          minimap: {
-            enabled: false
-          },
-          scrollBeyondLastLine: false,
-          automaticLayout: true,
-          fontSize: this.fontSize,
-          lineNumbers: 'on',
-          wordWrap: 'on',
-          folding: true,
-          glyphMargin: false,
-          tabSize: this.tabSize,
-          autoClosingBrackets: 'always',
-          autoClosingQuotes: 'always',
-          autoIndent: 'full',
-          matchBrackets: 'always',
-          bracketPairColorization: { enabled: true },
-          scrollbar: {
-            vertical: 'hidden',
-            horizontal: 'auto',
-            alwaysConsumeMouseWheel: false
-          },
-          overviewRulerLanes: 0,
-          hideCursorInOverviewRuler: true,
-          overviewRulerBorder: false
-        })
+        try {
+          this.editor = monaco.editor.create(this.$refs.editorContainer, {
+            value: this.value,
+            language: this.mode[this.language] || 'plaintext',
+            theme: this.theme,
+            minimap: {
+              enabled: false
+            },
+            scrollBeyondLastLine: false,
+            automaticLayout: true,
+            fontSize: this.fontSize,
+            lineNumbers: 'on',
+            wordWrap: 'on',
+            folding: true,
+            glyphMargin: false,
+            tabSize: this.tabSize,
+            autoClosingBrackets: 'always',
+            autoClosingQuotes: 'always',
+            autoIndent: 'full',
+            matchBrackets: 'always',
+            bracketPairColorization: { enabled: true },
+            scrollbar: {
+              vertical: 'hidden',
+              horizontal: 'auto',
+              alwaysConsumeMouseWheel: false
+            },
+            overviewRulerLanes: 0,
+            hideCursorInOverviewRuler: true,
+            overviewRulerBorder: false
+          })
+        } catch (e) {
+          console.error('Monaco 编辑器初始化失败：', e)
+          this.editorError = '编辑器初始化失败，请点击「重新打开页面」'
+          this.startMonacoWatch()
+          return
+        }
+        this.editorReady = true
 
         // Sync module-level completion mode with component state
         completionMode = this.completion
@@ -615,6 +700,11 @@
     },
     created () {
       templateCompletionLocallyEnabled = this.enableTemplates
+    },
+    beforeDestroy () {
+      this._isDestroyed = true
+      this.stopMonacoWatch()
+      clearTimeout(this.monacoRetryTimer)
     }
   }
 </script>
@@ -650,12 +740,54 @@
     }
   }
 
+  .monaco-wrap {
+    position: relative;
+  }
+
   .monaco-container {
     width: 100%;
     min-height: 300px;
     border: 1px solid var(--c-border);
     border-radius: 4px;
     overflow: hidden;
+  }
+
+  .monaco-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 16px;
+    text-align: center;
+    background: var(--c-bg-soft);
+    color: var(--c-text);
+    border: 1px solid var(--c-border);
+    border-radius: 4px;
+  }
+
+  .monaco-overlay-title {
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .monaco-overlay-sub {
+    font-size: 13px;
+    line-height: 1.6;
+    opacity: 0.8;
+    max-width: 520px;
+  }
+
+  .monaco-overlay-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 6px;
   }
 
   .action-bar {
