@@ -66,6 +66,115 @@
         title="本场考试还没有配置考试名单：不会锁定任何学生，也无法发布为可见考试。请先在编辑页填写名单。">
       </el-alert>
 
+      <div v-if="examPw" v-loading="examPwLoading" class="exam-pw-box">
+        <div class="exam-pw-head">
+          <span class="exam-pw-title">考试密码重置</span>
+          <el-tag size="mini" :type="examPwStateTag">{{ examPwStateText }}</el-tag>
+          <span v-if="examPw.batch" class="exam-pw-batch-text">{{ examPwBatchText }}</span>
+        </div>
+        <div class="exam-pw-desc">
+          开考后 <b>{{ pwForm.delay_minutes }}</b> 分钟，自动把名单内学生密码重置为「规则 + 后缀」
+          （如 <code>{{ pwPreview }}</code>）；考试结束或关闭考试模式后自动还原原密码。
+          已登录的学生<b>不会被踢下线</b>，只影响之后的新登录；管理员/停用账号/名单外学生不受影响。
+        </div>
+        <el-alert
+          v-if="!examPw.contest.is_exam"
+          type="info"
+          :closable="false"
+          show-icon
+          title="仅「考试模式」的比赛可用：请先在编辑比赛页打开考试模式。">
+        </el-alert>
+        <el-alert
+          v-else-if="examPw.roster_count === 0"
+          type="warning"
+          :closable="false"
+          show-icon
+          title="考试名单为空，无法启用或重置考试密码；请先在编辑比赛页填写名单。">
+        </el-alert>
+        <el-alert
+          v-if="examPw.batch && examPw.batch.active"
+          type="warning"
+          :closable="false"
+          show-icon
+          title="考试密码生效中：此时不能修改设置；如需改规则，请先「立即还原」再保存。">
+        </el-alert>
+        <div class="exam-pw-form">
+          <el-switch
+            v-model="pwForm.enabled"
+            active-text="开考后自动重置"
+            :disabled="!examPw.can_save || !examPw.contest.is_exam">
+          </el-switch>
+          <span class="exam-pw-label">开考后</span>
+          <el-input-number
+            v-model="pwForm.delay_minutes"
+            size="mini"
+            :min="0"
+            :max="1440"
+            :disabled="!examPw.can_save">
+          </el-input-number>
+          <span class="exam-pw-label">分钟</span>
+          <span class="exam-pw-label">规则</span>
+          <el-select
+            v-model="pwForm.rule"
+            size="mini"
+            style="width: 140px"
+            :disabled="!examPw.can_save">
+            <el-option label="学号后 4 位" value="sid4"></el-option>
+            <el-option label="学号后 6 位" value="sid6"></el-option>
+            <el-option label="完整学号" value="sid"></el-option>
+            <el-option label="自定义模板" value="custom"></el-option>
+          </el-select>
+          <el-input
+            v-if="pwForm.rule === 'custom'"
+            v-model="pwForm.template"
+            size="mini"
+            placeholder="如 {sid4}"
+            style="width: 130px"
+            :disabled="!examPw.can_save">
+          </el-input>
+          <span class="exam-pw-label">后缀</span>
+          <el-input
+            v-model="pwForm.suffix"
+            size="mini"
+            placeholder="xmuExam"
+            style="width: 130px"
+            :disabled="!examPw.can_save">
+          </el-input>
+          <el-button
+            size="mini"
+            type="primary"
+            :loading="pwSaving"
+            :disabled="!examPw.can_save || !examPw.contest.is_exam"
+            @click="saveExamPw">保存设置</el-button>
+        </div>
+        <div v-if="examPw.sample" class="exam-pw-preview">
+          示例：{{ examPw.sample.real_name ? examPw.sample.real_name + '（' + examPw.sample.username + '）' : examPw.sample.username }}
+          → <code>{{ pwPreview }}</code>
+          <span v-if="examPw.policy.trigger_at" class="exam-pw-trigger">
+            触发时间：{{ fmtTime(examPw.policy.trigger_at) }}
+          </span>
+        </div>
+        <div class="exam-pw-actions">
+          <el-button
+            size="mini"
+            type="warning"
+            :loading="pwActing === 'reset'"
+            :disabled="!examPw.can_reset"
+            @click="resetExamPwNow">立即重置</el-button>
+          <el-button
+            size="mini"
+            type="danger"
+            :loading="pwActing === 'restore'"
+            :disabled="!examPw.can_restore"
+            @click="restoreExamPwNow">立即还原</el-button>
+          <el-button
+            size="mini"
+            icon="el-icon-download"
+            :disabled="!examPw.can_export"
+            @click="exportExamPw">下载密码表</el-button>
+        </div>
+      </div>
+
       <div class="stat-row">
         <div class="stat-card"><b>{{ data.summary.total }}</b><span>名单人数</span></div>
         <div class="stat-card"><b>{{ data.summary.entered }}</b><span>已进入</span></div>
@@ -222,6 +331,19 @@
         loading: false,
         autoRefresh: true,
         timer: null,
+        // 考试密码重置面板
+        examPw: null,
+        examPwLoading: false,
+        pwFormInit: false,
+        pwSaving: false,
+        pwActing: '',
+        pwForm: {
+          enabled: false,
+          delay_minutes: 30,
+          rule: 'sid4',
+          template: '',
+          suffix: 'xmuExam'
+        },
         data: {
           contest: {},
           exam_global: false,
@@ -253,12 +375,66 @@
         return (a.ip_changed && a.ip_changed.length) ||
           (a.shared_ips && a.shared_ips.length) ||
           (a.outsiders && a.outsiders.length)
+      },
+      examPwStateText () {
+        const s = this.examPw && this.examPw.state
+        return {
+          active: '已重置（生效中）',
+          scheduled: '已启用，等待触发',
+          due: '已启用，即将触发',
+          restored: '已还原',
+          inactive: '未生效（不在考试窗口）',
+          disabled: '未启用'
+        }[s] || '未启用'
+      },
+      examPwStateTag () {
+        const s = this.examPw && this.examPw.state
+        return {
+          active: 'warning',
+          scheduled: 'success',
+          due: 'success',
+          restored: 'info',
+          inactive: 'info'
+        }[s] || 'info'
+      },
+      examPwBatchText () {
+        const b = this.examPw && this.examPw.batch
+        if (!b) return ''
+        const skipped = (b.skipped_users || []).length
+        const skipText = skipped ? '，跳过 ' + skipped + ' 人' : ''
+        if (b.active) {
+          return '已重置 ' + b.reset_count + ' 人' + skipText +
+            '（' + (b.trigger === 'manual' ? '手动' : '自动') + '，' + this.fmtTime(b.created_at) + '）'
+        }
+        let text = '最近一次：' + this.fmtTime(b.created_at) + ' 重置 ' + b.reset_count + ' 人' +
+          skipText + '，' + this.fmtTime(b.restored_at) + ' 还原 ' + b.restored_count + ' 人'
+        const rs = (b.restore_skipped_users || []).length
+        if (rs) text += '；' + rs + ' 人密码已被改动，未覆盖'
+        return text
+      },
+      pwPreview () {
+        const sample = this.examPw && this.examPw.sample
+        if (!sample || !sample.username) return '—'
+        return this.buildExamPassword(sample.username)
+      },
+      pwFormChanged () {
+        const p = this.examPw && this.examPw.policy
+        if (!p) return false
+        return Number(this.pwForm.delay_minutes) !== Number(p.delay_minutes) ||
+          !!this.pwForm.enabled !== !!p.enabled ||
+          this.pwForm.rule !== p.rule ||
+          (this.pwForm.template || '') !== (p.template || '') ||
+          (this.pwForm.suffix || '') !== (p.suffix || '')
       }
     },
     mounted () {
       this.load()
+      this.loadExamPw()
       this.timer = setInterval(() => {
-        if (this.autoRefresh) this.load(true)
+        if (this.autoRefresh) {
+          this.load(true)
+          this.loadExamPw(true)
+        }
       }, 15000)
     },
     beforeDestroy () {
@@ -287,6 +463,114 @@
       reload () {
         this.page = 1
         this.load()
+        this.loadExamPw()
+      },
+      // ── 考试密码重置 ─────────────────────────────────────────────
+      buildExamPassword (username) {
+        const rule = this.pwForm.rule
+        let prefix
+        if (rule === 'sid4') {
+          prefix = username.slice(-4)
+        } else if (rule === 'sid6') {
+          prefix = username.slice(-6)
+        } else if (rule === 'sid') {
+          prefix = username
+        } else {
+          const parts = {sid: username, sid4: username.slice(-4), sid6: username.slice(-6)}
+          prefix = (this.pwForm.template || '').replace(/\{(sid6|sid4|sid)\}/g,
+            (m, key) => parts[key])
+        }
+        return prefix + (this.pwForm.suffix || '')
+      },
+      applyExamPw (status, force) {
+        if (!status) return
+        const dirty = this.pwFormInit && this.pwFormChanged
+        this.examPw = status
+        if (force || !dirty) {
+          const p = status.policy || {}
+          this.pwForm = {
+            enabled: !!p.enabled,
+            delay_minutes: Number(p.delay_minutes) || 0,
+            rule: p.rule || 'sid4',
+            template: p.template || '',
+            suffix: p.suffix || 'xmuExam'
+          }
+          this.pwFormInit = true
+        }
+      },
+      loadExamPw (silent = false) {
+        if (!silent) this.examPwLoading = true
+        api.getExamPassword(this.contestId).then(res => {
+          this.examPwLoading = false
+          this.applyExamPw(res.data.data, false)
+        }, () => {
+          this.examPwLoading = false
+        })
+      },
+      saveExamPw () {
+        this.pwSaving = true
+        api.saveExamPassword({
+          contest_id: this.contestId,
+          enabled: !!this.pwForm.enabled,
+          delay_minutes: this.pwForm.delay_minutes,
+          rule: this.pwForm.rule,
+          template: this.pwForm.template || '',
+          suffix: this.pwForm.suffix
+        }).then(res => {
+          this.pwSaving = false
+          this.applyExamPw(res.data.data, true)
+        }, () => {
+          this.pwSaving = false
+        })
+      },
+      resetExamPwNow () {
+        if (!this.examPw || !this.examPw.can_reset) return
+        const n = this.examPw.roster_count
+        this.$confirm(
+          '将立即把本场考试名单内 ' + n + ' 名学生的密码重置为当前规则生成的考试密码' +
+          '（管理员/停用账号会自动跳过）。已登录的学生不会被踢下线。确定继续？',
+          '确认立即重置考试密码',
+          {type: 'warning', confirmButtonText: '立即重置', cancelButtonText: '取消'}
+        ).then(() => {
+          this.pwActing = 'reset'
+          api.resetExamPassword(this.contestId).then(res => {
+            this.pwActing = ''
+            const payload = res.data.data || {}
+            this.applyExamPw(payload.status, true)
+            this.$message({
+              message: '已重置 ' + ((payload.result && payload.result.reset_count) || 0) + ' 人',
+              type: 'success'
+            })
+          }, () => {
+            this.pwActing = ''
+          })
+        }).catch(() => {})
+      },
+      restoreExamPwNow () {
+        if (!this.examPw || !this.examPw.can_restore) return
+        this.$confirm(
+          '将立即把本场考试的考试密码还原为学生的原密码，并关闭「开考后自动重置」' +
+          '（否则自动任务会再次重置）。确定继续？',
+          '确认立即还原考试密码',
+          {type: 'warning', confirmButtonText: '立即还原', cancelButtonText: '取消'}
+        ).then(() => {
+          this.pwActing = 'restore'
+          api.restoreExamPassword(this.contestId).then(res => {
+            this.pwActing = ''
+            const payload = res.data.data || {}
+            this.applyExamPw(payload.status, true)
+            this.$message({
+              message: '已还原 ' + ((payload.result && payload.result.restored) || 0) + ' 人',
+              type: 'success'
+            })
+          }, () => {
+            this.pwActing = ''
+          })
+        }).catch(() => {})
+      },
+      exportExamPw () {
+        utils.downloadFile('/admin/exam_password/export?contest_id=' +
+          encodeURIComponent(this.contestId))
       },
       onSizeChange (size) {
         this.limit = size
@@ -366,6 +650,30 @@
 .board-title { color: #909399; font-size: 14px; font-weight: 400; }
 .board-toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
 .grow { flex: 1; }
+.exam-pw-box {
+  border: 1px solid #d9ecff;
+  background: #f5faff;
+  border-radius: 6px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+.exam-pw-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.exam-pw-title { font-weight: 600; color: #1f4e79; font-size: 14px; }
+.exam-pw-batch-text { color: #606266; font-size: 12px; }
+.exam-pw-desc { color: #606266; font-size: 12px; margin: 6px 0 10px; line-height: 1.7; }
+.exam-pw-desc code, .exam-pw-preview code {
+  background: #eef5ff;
+  border: 1px solid #d9ecff;
+  border-radius: 3px;
+  padding: 1px 5px;
+  color: #1f4e79;
+  font-family: Menlo, Consolas, monospace;
+}
+.exam-pw-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.exam-pw-label { font-size: 12px; color: #606266; }
+.exam-pw-preview { font-size: 12px; color: #606266; margin-bottom: 8px; }
+.exam-pw-trigger { margin-left: 12px; color: #909399; }
+.exam-pw-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .stat-row { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
 .stat-card {
   flex: 1 1 110px;

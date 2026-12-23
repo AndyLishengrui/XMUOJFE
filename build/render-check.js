@@ -1550,16 +1550,36 @@ function checkExamDashboard () {
     },
     rows: rows, total: 3, page: 1, limit: 50
   }
+  const pwCalls = []
+  const pwStatus = {
+    contest: {id: 528, title: '期末机考模拟1', is_exam: true, visible: true,
+              start_time: '2026-12-23T08:40:00Z', end_time: '2026-12-23T10:20:00Z',
+              duration_minutes: 100},
+    roster_count: 3, server_time: '2026-12-23T09:00:00Z', state: 'scheduled',
+    window_open: true,
+    policy: {enabled: true, delay_minutes: 30, rule: 'sid4', template: '',
+             suffix: 'xmuExam', trigger_at: '2026-12-23T09:10:00Z'},
+    sample: {username: '22920262203387', real_name: '张三', password: '3387xmuExam'},
+    batch: null,
+    can_save: true, can_reset: true, can_restore: false, can_export: true
+  }
   const api = {
     getExamDashboard: (id, params) => {
       calls.push({id, params: Object.assign({}, params)})
       return Promise.resolve({data: {data: JSON.parse(JSON.stringify(payload))}})
-    }
+    },
+    getExamPassword: id => {
+      pwCalls.push(id)
+      return Promise.resolve({data: {data: JSON.parse(JSON.stringify(pwStatus))}})
+    },
+    saveExamPassword: data => Promise.resolve({data: {data: JSON.parse(JSON.stringify(pwStatus))}}),
+    resetExamPassword: id => Promise.resolve({data: {data: {status: pwStatus, result: {reset_count: 2}}}}),
+    restoreExamPassword: id => Promise.resolve({data: {data: {status: pwStatus, result: {restored: 2}}}})
   }
   const utils = {downloadFile: url => downloads.push(url)}
   const time = {utcToLocal: v => v}
 
-  ;['ElInput', 'ElButton', 'ElSwitch', 'ElSelect', 'ElOption', 'ElTable',
+  ;['ElInput', 'ElInputNumber', 'ElButton', 'ElSwitch', 'ElSelect', 'ElOption', 'ElTable',
     'ElTableColumn', 'ElTag', 'ElPagination', 'ElAlert', 'ElTooltip'].forEach(name => {
     Vue.component(name, {render (h) { return h('div', {staticClass: name}, this.$slots.default) }})
   })
@@ -1617,6 +1637,28 @@ function checkExamDashboard () {
         if (text.indexOf('黄惠怡') === -1) bad.push('名单外姓名没渲染')
         if (text.indexOf('36.249.176.18') === -1) bad.push('同 IP 地址没渲染')
         if (text.indexOf('朱皓宇') === -1) bad.push('同 IP 考生没渲染')
+
+        // 考试密码重置面板（2026-12-23）
+        if (pwCalls[0] !== '528') bad.push(`考试密码面板 contest_id=${pwCalls[0]}`)
+        if (text.indexOf('考试密码重置') === -1) bad.push('没有「考试密码重置」面板')
+        if (text.indexOf('已启用，等待触发') === -1) bad.push('考试密码状态文案没渲染')
+        if (text.indexOf('3387xmuExam') === -1) bad.push('考试密码示例没渲染')
+        if (text.indexOf('立即重置') === -1) bad.push('没有「立即重置」按钮')
+        if (text.indexOf('下载密码表') === -1) bad.push('没有「下载密码表」按钮')
+        if (vm.buildExamPassword('22920262203387') !== '3387xmuExam') {
+          bad.push('前端预览生成不对：' + vm.buildExamPassword('22920262203387'))
+        }
+        vm.pwForm.rule = 'sid6'
+        if (vm.buildExamPassword('22920262203387') !== '203387xmuExam') {
+          bad.push('sid6 预览不对：' + vm.buildExamPassword('22920262203387'))
+        }
+        vm.pwForm.rule = 'custom'
+        vm.pwForm.template = 'py-{sid4}'
+        if (vm.buildExamPassword('22920262203387') !== 'py-3387xmuExam') {
+          bad.push('自定义模板预览不对：' + vm.buildExamPassword('22920262203387'))
+        }
+        vm.pwForm.rule = 'sid4'
+        vm.pwForm.template = ''
 
         const changed = rows[1]
         if (!vm.ipChanged(changed)) bad.push('IP 变化没有识别')

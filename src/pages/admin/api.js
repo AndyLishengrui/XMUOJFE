@@ -76,6 +76,27 @@ export default {
       params: {contest_id: contestId, ...params}
     })
   },
+  // 考试密码自动重置（看板「考试密码」面板）
+  getExamPassword (contestId) {
+    return ajax('admin/exam_password', 'get', {
+      params: {contest_id: contestId}
+    })
+  },
+  saveExamPassword (data) {
+    return ajax('admin/exam_password/save', 'post', {
+      data
+    })
+  },
+  resetExamPassword (contestId) {
+    return ajax('admin/exam_password/reset_now', 'post', {
+      data: {contest_id: contestId}
+    })
+  },
+  restoreExamPassword (contestId) {
+    return ajax('admin/exam_password/restore_now', 'post', {
+      data: {contest_id: contestId}
+    })
+  },
   // 获取单个用户信息
   getUser (id) {
     return ajax('admin/user', 'get', {
