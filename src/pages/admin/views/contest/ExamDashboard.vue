@@ -6,6 +6,26 @@
         <span v-if="data.contest && data.contest.title" class="board-title">· {{ data.contest.title }}</span>
       </template>
       <div class="board-toolbar">
+        <el-select
+          v-if="showClassSelect"
+          v-model="classFilter"
+          size="small"
+          placeholder="全部班级 / 老师"
+          style="width: 230px"
+          @change="reload">
+          <el-option v-if="isOwner" label="全部班级 / 老师" value=""></el-option>
+          <el-option
+            v-if="isOwner && data.unassigned_count"
+            :label="'未分班（' + data.unassigned_count + '）'"
+            value="unassigned">
+          </el-option>
+          <el-option
+            v-for="c in classOptions"
+            :key="'cls-' + c.id"
+            :label="classOptionLabel(c)"
+            :value="String(c.id)">
+          </el-option>
+        </el-select>
         <el-input
           v-model="keyword"
           size="small"
@@ -48,7 +68,7 @@
           icon="el-icon-download"
           :disabled="!data.roster_configured"
           @click="exportXlsx">导出 xlsx</el-button>
-        <el-button size="small" @click="goEdit">编辑考试</el-button>
+        <el-button v-if="canManage" size="small" @click="goEdit">编辑考试</el-button>
       </div>
 
       <el-alert
@@ -65,8 +85,15 @@
         show-icon
         title="本场考试还没有配置考试名单：不会锁定任何学生，也无法发布为可见考试。请先在编辑页填写名单。">
       </el-alert>
+      <el-alert
+        v-if="isTeacher"
+        type="info"
+        :closable="false"
+        show-icon
+        :title="'任课老师视图：仅显示 ' + teacherScopeText + ' 的名单学生（只读，可导出本班）'">
+      </el-alert>
 
-      <div v-if="examPw" v-loading="examPwLoading" class="exam-pw-box">
+      <div v-if="examPw && canManage" v-loading="examPwLoading" class="exam-pw-box">
         <div class="exam-pw-head">
           <span class="exam-pw-title">考试密码重置</span>
           <el-tag size="mini" :type="examPwStateTag">{{ examPwStateText }}</el-tag>
@@ -242,6 +269,15 @@
         <el-table-column prop="real_name" label="姓名" min-width="100">
           <template slot-scope="scope">{{ scope.row.real_name || '—' }}</template>
         </el-table-column>
+        <el-table-column label="班级 / 任课老师" min-width="170">
+          <template slot-scope="scope">
+            <template v-if="scope.row.class_names">
+              <span>{{ scope.row.class_names }}</span>
+              <span v-if="scope.row.teacher_names" class="class-teacher"> · {{ scope.row.teacher_names }}</span>
+            </template>
+            <span v-else class="ip-muted">未分班</span>
+          </template>
+        </el-table-column>
         <el-table-column label="状态" width="110" align="center">
           <template slot-scope="scope">
             <el-tag size="small" :type="statusType(scope.row.status)">{{ statusText(scope.row.status) }}</el-tag>
@@ -324,6 +360,7 @@
       return {
         contestId: this.$route.params.contestId,
         keyword: '',
+        classFilter: '',
         statusFilter: '',
         sort: 'score',
         page: 1,
@@ -362,11 +399,38 @@
           },
           anomalies: {ip_changed: [], shared_ips: [], outsiders: []},
           rows: [],
-          total: 0
+          total: 0,
+          viewer: {role: 'owner', can_manage: true, class_ids: []},
+          classes: [],
+          can_manage: true,
+          unassigned_count: 0,
+          filters: {}
         }
       }
     },
     computed: {
+      isOwner () {
+        return !this.data.viewer || this.data.viewer.role !== 'teacher'
+      },
+      isTeacher () {
+        return Boolean(this.data.viewer && this.data.viewer.role === 'teacher')
+      },
+      canManage () {
+        return this.data.can_manage !== false
+      },
+      classOptions () {
+        return this.data.classes || []
+      },
+      showClassSelect () {
+        if (this.isOwner) {
+          return this.classOptions.length > 0 || this.data.unassigned_count > 0
+        }
+        return this.classOptions.length > 1
+      },
+      teacherScopeText () {
+        const names = this.classOptions.map(c => this.classOptionLabel(c, false))
+        return names.length ? names.join('、') : '本班'
+      },
       anomalies () {
         return this.data.anomalies || {ip_changed: [], shared_ips: [], outsiders: []}
       },
@@ -429,11 +493,10 @@
     },
     mounted () {
       this.load()
-      this.loadExamPw()
       this.timer = setInterval(() => {
         if (this.autoRefresh) {
           this.load(true)
-          this.loadExamPw(true)
+          if (this.canManage) this.loadExamPw(true)
         }
       }, 15000)
     },
@@ -445,6 +508,7 @@
         if (!silent) this.loading = true
         api.getExamDashboard(this.contestId, {
           keyword: this.keyword.trim(),
+          class_id: this.classFilter,
           status: this.statusFilter,
           sort: this.sort,
           page: this.page,
@@ -456,6 +520,10 @@
             payload.anomalies = {ip_changed: [], shared_ips: [], outsiders: []}
           }
           this.data = payload
+          // 只有创建者/超管需要拉考试密码面板（任课老师只读，避免无谓 403）
+          if (this.canManage && !this.examPw) {
+            this.loadExamPw()
+          }
         }, () => {
           this.loading = false
         })
@@ -463,7 +531,7 @@
       reload () {
         this.page = 1
         this.load()
-        this.loadExamPw()
+        if (this.canManage) this.loadExamPw()
       },
       // ── 考试密码重置 ─────────────────────────────────────────────
       buildExamPassword (username) {
@@ -592,13 +660,22 @@
         if (this.keyword.trim()) {
           params.push('keyword=' + encodeURIComponent(this.keyword.trim()))
         }
+        if (this.classFilter) {
+          params.push('class_id=' + encodeURIComponent(this.classFilter))
+        }
         if (this.statusFilter) {
           params.push('status=' + encodeURIComponent(this.statusFilter))
         }
         utils.downloadFile('/admin/exam_dashboard?' + params.join('&'))
       },
       goEdit () {
+        if (!this.canManage) return
         this.$router.push({name: 'edit-contest', params: {contestId: this.contestId}})
+      },
+      classOptionLabel (c, withCount = true) {
+        const teacher = c.teacher_real_name || c.teacher_username || ''
+        const base = teacher ? (teacher + ' · ' + c.name) : c.name
+        return withCount ? base + '（' + (c.roster_count || 0) + '人）' : base
       },
       statusText (status) {
         return {
@@ -649,6 +726,7 @@
 <style scoped>
 .board-title { color: #909399; font-size: 14px; font-weight: 400; }
 .board-toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+.class-teacher { color: #909399; font-size: 12px; }
 .grow { flex: 1; }
 .exam-pw-box {
   border: 1px solid #d9ecff;

@@ -75,6 +75,14 @@
           label="Title"
           show-overflow-tooltip
           sortable="custom">
+          <template slot-scope="scope">
+            <span>{{ scope.row.title }}</span>
+            <el-tag
+              v-if="scope.row.can_manage === false"
+              size="mini"
+              type="warning"
+              class="teacher-tag">任课老师</el-tag>
+          </template>
         </el-table-column>
         <el-table-column
           prop="owner"
@@ -152,6 +160,7 @@
           <template slot-scope="scope">
             <el-switch
               v-model="scope.row.visible"
+              :disabled="scope.row.can_manage === false"
               active-text=""
               inactive-text=""
               @change="handleVisibleSwitch(scope.row)">
@@ -163,17 +172,21 @@
           width="230"
           label="Actions">
           <div slot-scope="scope" class="action-cell">
-            <icon-btn name="Edit" icon="edit" @click.native="goEdit(scope.row.id)"></icon-btn>
+            <icon-btn v-if="scope.row.can_manage !== false" name="Edit" icon="edit"
+                      @click.native="goEdit(scope.row.id)"></icon-btn>
             <icon-btn v-if="scope.row.is_exam" name="Exam Dashboard" icon="dashboard"
                       @click.native="goExamDashboard(scope.row.id)"></icon-btn>
-            <icon-btn name="Problem" icon="list-ol" @click.native="goContestProblemList(scope.row.id)"></icon-btn>
-            <icon-btn name="Announcement" icon="info-circle"
+            <icon-btn v-if="scope.row.can_manage !== false" name="Problem" icon="list-ol"
+                      @click.native="goContestProblemList(scope.row.id)"></icon-btn>
+            <icon-btn v-if="scope.row.can_manage !== false" name="Announcement" icon="info-circle"
                       @click.native="goContestAnnouncement(scope.row.id)"></icon-btn>
-            <icon-btn icon="download" name="Download Accepted Submissions"
+            <icon-btn v-if="scope.row.can_manage !== false" icon="download"
+                      name="Download Accepted Submissions"
                       @click.native="openDownloadOptions(scope.row.id, 1)"></icon-btn>
-            <icon-btn icon="download" name="Download All Submissions"
+            <icon-btn v-if="scope.row.can_manage !== false" icon="download"
+                      name="Download All Submissions"
                       @click.native="openDownloadOptions(scope.row.id, 0)"></icon-btn>
-            <icon-btn icon="trash" name="Delete"
+            <icon-btn v-if="scope.row.can_manage !== false" icon="trash" name="Delete"
                       @click.native="deleteContest(scope.row)"></icon-btn>
           </div>
         </el-table-column>
@@ -455,6 +468,10 @@
         return value ? time.utcToLocal(value, 'MM-DD HH:mm') : ''
       },
       onRowDblclick (row) {
+        if (row.can_manage === false) {
+          this.goExamDashboard(row.id)
+          return
+        }
         this.goEdit(row.id)
       },
 
@@ -566,6 +583,10 @@
 
   .type-tag {
     margin-left: 4px;
+  }
+
+  .teacher-tag {
+    margin-left: 6px;
   }
 
   .time-range {
